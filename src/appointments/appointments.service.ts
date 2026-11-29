@@ -35,7 +35,7 @@ import {
 /**
  * Roles that count as the "pastor" side (the With party) of an appointment.
  */
-export const PASTOR_ROLES = ['branch_pastor', 'church_admin', 'senior_pastor'] as const;
+export const PASTOR_ROLES = ['branch_pastor', 'senior_pastor'] as const;
 
 /**
  * The booker's scope context resolved from their profile.
@@ -117,7 +117,7 @@ export class AppointmentsService {
     if (!withProfile) {
       throw new BadRequestException('The selected With (pastor) is not valid');
     }
-    this.assertInBranchScope(viewer, withProfile, 'Any booker');
+    this.assertInBranchScope(viewer, withProfile, 'Any booker', true);
 
     let whoProfile: ProfileLike | null = null;
     let visitor: VisitorLike | null = null;
@@ -283,7 +283,7 @@ export class AppointmentsService {
       if (!withProfile) {
         throw new BadRequestException('The selected With (pastor) is not valid');
       }
-      this.assertInBranchScope(viewer, withProfile, 'Any booker');
+      this.assertInBranchScope(viewer, withProfile, 'Any booker', true);
       pastorId = withProfile.id;
       branchId = withProfile.branch_id;
     }
@@ -472,13 +472,20 @@ export class AppointmentsService {
     }
 
     if (q.role) {
+      if (kind === 'with' && !(PASTOR_ROLES as readonly string[]).includes(q.role))
+        return { data: [], total: 0 };
       profileWhere.role = { has: q.role };
     }
-    if (q.branchId) {
-      profileWhere.branch_id = q.branchId;
-    } else if (!viewer.isHq) {
-      profileWhere.branch_id = viewer.branchId ?? '';
-    }
+    if (!viewer.isHq) {
+      if (q.branchId && q.branchId !== viewer.branchId) {
+        throw new BadRequestException('Contacts must be in your branch');
+      }
+      if (kind === 'with')
+        profileWhere.AND = [
+          { OR: [{ branch_id: viewer.branchId ?? '' }, { role: { has: 'senior_pastor' } }] },
+        ];
+      else profileWhere.branch_id = viewer.branchId ?? '';
+    } else if (q.branchId) profileWhere.branch_id = q.branchId;
     if (q.search) {
       const s = q.search.trim();
       if (s) {
@@ -576,10 +583,11 @@ export class AppointmentsService {
 
   private assertInBranchScope(
     viewer: AppointmentScope,
-    participant: { branch_id: string | null },
+    participant: { branch_id: string | null; role?: string[] },
     label: string,
+    allowSeniorPastor = false,
   ): void {
-    if (viewer.isHq) return;
+    if (viewer.isHq || (allowSeniorPastor && participant.role?.includes('senior_pastor'))) return;
     if (!viewer.branchId || !participant.branch_id || participant.branch_id !== viewer.branchId) {
       throw new BadRequestException(
         `A branch ${label} can only book with participants in the same branch (HQ can book church-wide)`,
@@ -701,7 +709,8 @@ export class AppointmentsService {
     return {
       id: p.id,
       name: this.fullName(p),
-      role: (p.role as string[])[0] || '',
+      role:
+        (kind === 'with' ? PASTOR_ROLES.find((role) => p.role.includes(role)) : p.role[0]) || '',
       kind,
       isPastor: kind === 'with',
       branchId: p.branch_id ?? undefined,
