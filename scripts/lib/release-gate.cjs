@@ -1,3 +1,4 @@
+const { runtimeDiagnostics } = require('./runtime-diagnostics.cjs');
 const { spawnSync } = require('node:child_process');
 class ReleaseError extends Error {}
 
@@ -224,7 +225,7 @@ async function checkReadiness(env, deployment, vc, wait) {
   }
   const target = /^dpl_[a-zA-Z0-9]+$/.test(deployment) ? deployment : 'canonical domain';
   throw new ReleaseError(
-    `Candidate readiness did not pass (${reason}; ${target}); promotion refused.`,
+    `Candidate readiness did not pass (${reason}; ${target}); promotion refused.${reason === 'HTTP 500' ? runtimeDiagnostics(env, deployment, vc) : ''}`,
   );
 }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
