@@ -2166,4 +2166,44 @@ describe('GivingService', () => {
       expect(model('ticket').create).not.toHaveBeenCalled();
     });
   });
+  describe('giving record management', () => {
+    it('updates allowed fields, clears the cached receipt and audits the previous value', async () => {
+      model('transaction').findFirst.mockResolvedValue(mockTransaction);
+      model('transaction').update.mockResolvedValue({...mockTransaction,amount:12500});
+      const result = await service.updateTransaction(mockTransactionId,{amount:12500,notes:'Corrected'},mockChurchId,mockUserId);
+      expect(result.amount).toBe(12500);
+      expect(model('transaction').findFirst).toHaveBeenCalledWith({where:{id:mockTransactionId,church_id:mockChurchId}});
+      expect(model('transaction').update.mock.calls[0][0].data).toEqual({amount:12500,notes:'Corrected',receipt_url:null});
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({action:'UPDATE',entityId:mockTransactionId,oldValues:expect.objectContaining({amount:10000})}));
+    });
+    it('blocks editing a record in another branch', async () => {
+      model('transaction').findFirst.mockResolvedValue(mockTransaction);
+      await expect(service.updateTransaction(mockTransactionId,{amount:99},mockChurchId,mockUserId,{church_id:mockChurchId,branch_id:'other',role:'secretary'})).rejects.toThrow(NotFoundException);
+      expect(model('transaction').update).not.toHaveBeenCalled();
+    });
+    it('rejects foreign or inactive categories before updating', async () => {
+      model('transaction').findFirst.mockResolvedValue(mockTransaction);
+      model('givingCategory').findFirst.mockResolvedValue(null);
+      await expect(service.updateTransaction(mockTransactionId,{categoryId:'other'},mockChurchId,mockUserId)).rejects.toThrow(NotFoundException);
+      expect(model('transaction').update).not.toHaveBeenCalled();
+    });
+    it('does not rewrite an online payment method', async () => {
+      model('transaction').findFirst.mockResolvedValue(mockTransaction);
+      await expect(service.updateTransaction(mockTransactionId,{type:'cash'},mockChurchId,mockUserId)).rejects.toThrow(BadRequestException);
+      expect(model('transaction').update).not.toHaveBeenCalled();
+    });
+    it('deletes an in-scope record and keeps an audit of its amount and currency', async () => {
+      model('transaction').findFirst.mockResolvedValue(mockTransaction);
+      model('transaction').delete.mockResolvedValue(mockTransaction);
+      await service.deleteTransaction(mockTransactionId,mockChurchId,mockUserId);
+      expect(model('transaction').delete).toHaveBeenCalledWith({where:{id:mockTransactionId}});
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({action:'DELETE',oldValues:expect.objectContaining({amount:10000,currency:'NGN'})}));
+    });
+    it('does not delete an inaccessible transaction', async () => {
+      model('transaction').findFirst.mockResolvedValue(mockTransaction);
+      await expect(service.deleteTransaction(mockTransactionId,mockChurchId,mockUserId,{church_id:mockChurchId,branch_id:'other',role:'secretary'})).rejects.toThrow(NotFoundException);
+      expect(model('transaction').delete).not.toHaveBeenCalled();
+    });
+  });
+
 });
