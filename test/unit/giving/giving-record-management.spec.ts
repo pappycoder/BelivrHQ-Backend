@@ -15,9 +15,9 @@ describe('giving record mutation validation and permissions', () => {
     { categoryId: 'not-a-uuid' },
     { type: 'digital' },
   ])('rejects invalid input %p', async (input) => {
-    expect(
-      (await validate(plainToInstance(UpdateTransactionDto, input))).length,
-    ).toBeGreaterThan(0);
+    expect((await validate(plainToInstance(UpdateTransactionDto, input))).length).toBeGreaterThan(
+      0,
+    );
   });
   it('accepts a valid correction, including fractional amounts and clearing notes', async () => {
     expect(
@@ -33,16 +33,10 @@ describe('giving record mutation validation and permissions', () => {
   });
   it('requires the specific record update and delete grants', () => {
     expect(
-      Reflect.getMetadata(
-        PERMISSIONS_KEY,
-        GivingController.prototype.updateTransaction,
-      ),
+      Reflect.getMetadata(PERMISSIONS_KEY, GivingController.prototype.updateTransaction),
     ).toEqual(['giving:records:update']);
     expect(
-      Reflect.getMetadata(
-        PERMISSIONS_KEY,
-        GivingController.prototype.deleteTransaction,
-      ),
+      Reflect.getMetadata(PERMISSIONS_KEY, GivingController.prototype.deleteTransaction),
     ).toEqual(['giving:records:delete']);
   });
 });

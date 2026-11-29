@@ -536,7 +536,9 @@ describe('AppointmentsService', () => {
       expect(result.data[0].isPastor).toBe(true);
       const where = model('profile').findMany.mock.calls[0][0].where;
       expect(where.role.hasSome).toContain('branch_pastor');
-      expect(where.AND).toEqual([{ OR: [{branch_id:BRANCH_A},{role:{has:'senior_pastor'}}] }]);
+      expect(where.AND).toEqual([
+        { OR: [{ branch_id: BRANCH_A }, { role: { has: 'senior_pastor' } }] },
+      ]);
     });
 
     it('lists all profiles for the Who picker plus optional existing visitors', async () => {
@@ -626,7 +628,11 @@ describe('Appointment branch read grants and optional edits', () => {
     model('profile').findMany.mockResolvedValue([
       { ...personRow(), role: [], branch_id: null, branch: null },
     ]);
-    const result = await service.listContacts(CHURCH, SEC, { kind: 'who', search: '  ', role: 'secretary' });
+    const result = await service.listContacts(CHURCH, SEC, {
+      kind: 'who',
+      search: '  ',
+      role: 'secretary',
+    });
     expect(model('profile').findMany.mock.calls[0][0].where).toMatchObject({
       church_id: CHURCH,
       branch_id: '',
@@ -636,25 +642,47 @@ describe('Appointment branch read grants and optional edits', () => {
   });
   it('includes senior pastors outside the booking branch and reports their pastor role', async () => {
     model('profile').findFirst.mockResolvedValueOnce(scopeRow());
-    model('profile').findMany.mockResolvedValueOnce([pastorRow({role:['church_admin','senior_pastor'],branch_id:BRANCH_B})]);
-    const result = await service.listContacts(CHURCH,SEC,{kind:'with',search:'Senior'});
+    model('profile').findMany.mockResolvedValueOnce([
+      pastorRow({ role: ['church_admin', 'senior_pastor'], branch_id: BRANCH_B }),
+    ]);
+    const result = await service.listContacts(CHURCH, SEC, { kind: 'with', search: 'Senior' });
     expect(result.data[0].role).toBe('senior_pastor');
     const where = model('profile').findMany.mock.calls[0][0].where;
     expect(where.church_id).toBe(CHURCH);
-    expect(where.AND[0].OR).toContainEqual({role:{has:'senior_pastor'}});
+    expect(where.AND[0].OR).toContainEqual({ role: { has: 'senior_pastor' } });
     expect(where.OR).toBeDefined();
   });
   it('does not allow a non-pastor role filter to replace pastor eligibility', async () => {
     model('profile').findFirst.mockResolvedValueOnce(scopeRow());
-    await expect(service.listContacts(CHURCH,SEC,{kind:'with',role:'church_admin'})).resolves.toEqual({data:[],total:0});
+    await expect(
+      service.listContacts(CHURCH, SEC, { kind: 'with', role: 'church_admin' }),
+    ).resolves.toEqual({ data: [], total: 0 });
     expect(model('profile').findMany).not.toHaveBeenCalled();
   });
   it('allows a branch booker to select a senior pastor in another branch', async () => {
-    model('profile').findFirst.mockResolvedValueOnce(scopeRow()).mockResolvedValueOnce(pastorRow({role:['senior_pastor'],branch_id:BRANCH_B})).mockResolvedValueOnce(personRow());
+    model('profile')
+      .findFirst.mockResolvedValueOnce(scopeRow())
+      .mockResolvedValueOnce(pastorRow({ role: ['senior_pastor'], branch_id: BRANCH_B }))
+      .mockResolvedValueOnce(personRow());
     model('appointment').create.mockResolvedValueOnce(apptRow());
-    model('profile').findMany.mockResolvedValueOnce([personProfileRow(),pastorRow({role:['senior_pastor'],branch_id:BRANCH_B})]);
+    model('profile').findMany.mockResolvedValueOnce([
+      personProfileRow(),
+      pastorRow({ role: ['senior_pastor'], branch_id: BRANCH_B }),
+    ]);
     model('visitor').findFirst.mockResolvedValueOnce(null);
-    await expect(service.create({title:'Pastoral care',scheduledAt:'2026-12-06T09:00:00Z',withId:PASTOR,whoKind:'profile',whoId:WHO},CHURCH,SEC,'user-1')).resolves.toBeDefined();
+    await expect(
+      service.create(
+        {
+          title: 'Pastoral care',
+          scheduledAt: '2026-12-06T09:00:00Z',
+          withId: PASTOR,
+          whoKind: 'profile',
+          whoId: WHO,
+        },
+        CHURCH,
+        SEC,
+        'user-1',
+      ),
+    ).resolves.toBeDefined();
   });
-
 });
