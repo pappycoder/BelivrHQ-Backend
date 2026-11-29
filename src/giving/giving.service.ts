@@ -42,6 +42,7 @@ import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { CategoryResponseDto } from './dto/category-response.dto';
 import { InitializePaymentDto } from './dto/initialize-payment.dto';
+import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { RecordCashDto } from './dto/record-cash.dto';
 import { TransactionResponseDto } from './dto/transaction-response.dto';
 import { ListTransactionsDto } from './dto/list-transactions.dto';
@@ -1466,6 +1467,90 @@ export class GivingService {
     }
 
     return this.mapTransactionToDto(transaction);
+  }
+
+  async updateTransaction(
+    id: string,
+    dto: UpdateTransactionDto,
+    churchId: string,
+    userId: string,
+    viewer?: ViewerScope | null,
+  ): Promise<TransactionResponseDto> {
+    const existing = await this.prisma.transaction.findFirst({
+      where: { id, church_id: churchId },
+    });
+    if (!existing || !this.branchScope.isVisible(viewer, existing.branch_id))
+      throw new NotFoundException('Transaction not found');
+    if (dto.type && existing.type === 'digital')
+      throw new BadRequestException('The payment method of an online gift cannot be changed');
+    if (dto.categoryId && dto.categoryId !== existing.category_id) {
+      const category = await this.prisma.givingCategory.findFirst({
+        where: { id: dto.categoryId, church_id: churchId, is_active: true },
+      });
+      if (!category) throw new NotFoundException('Active giving category not found');
+    }
+    const updated = await this.prisma.transaction.update({
+      where: { id: existing.id },
+      data: {
+        ...(dto.amount !== undefined ? { amount: dto.amount } : {}),
+        ...(dto.categoryId !== undefined ? { category_id: dto.categoryId } : {}),
+        ...(dto.givingDate !== undefined ? { giving_date: parseGivingDate(dto.givingDate) } : {}),
+        ...(dto.type !== undefined ? { type: dto.type, payment_method: dto.type } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+        receipt_url: null,
+      },
+      include: {
+        category: true,
+        member: { select: { first_name: true, last_name: true } },
+        service: { select: { name: true } },
+        event: { select: { title: true } },
+        branch: { select: { name: true } },
+      },
+    });
+    await this.audit.log({
+      churchId,
+      userId,
+      entity: 'transaction',
+      entityId: existing.id,
+      action: 'UPDATE',
+      oldValues: {
+        amount: existing.amount,
+        categoryId: existing.category_id,
+        givingDate: existing.giving_date,
+        notes: existing.notes,
+        type: existing.type,
+      },
+      newValues: { ...dto },
+    });
+    return this.mapTransactionToDto(updated);
+  }
+
+  async deleteTransaction(
+    id: string,
+    churchId: string,
+    userId: string,
+    viewer?: ViewerScope | null,
+  ): Promise<void> {
+    const existing = await this.prisma.transaction.findFirst({
+      where: { id, church_id: churchId },
+    });
+    if (!existing || !this.branchScope.isVisible(viewer, existing.branch_id))
+      throw new NotFoundException('Transaction not found');
+    await this.prisma.transaction.delete({ where: { id: existing.id } });
+    await this.audit.log({
+      churchId,
+      userId,
+      entity: 'transaction',
+      entityId: existing.id,
+      action: 'DELETE',
+      oldValues: {
+        amount: existing.amount,
+        currency: existing.currency,
+        branchId: existing.branch_id,
+        categoryId: existing.category_id,
+        memberId: existing.member_id,
+      },
+    });
   }
 
   // ─── RECURRING GIVING ───────────────────────────────────────────

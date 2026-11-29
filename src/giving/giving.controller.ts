@@ -45,6 +45,7 @@ import {
   ApiDeleteEndpoint,
 } from '../common/decorators/api-standard-responses.decorator';
 import { ApiPaginatedResponse } from '../common/decorators/api-paginated.decorator';
+import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { GivingDashboardQueryDto } from './dto/dashboard-query.dto';
 import {
   GivingDashboardChartsQueryDto,
@@ -491,6 +492,42 @@ export class GivingController {
     const churchId = req.profile?.church_id || '';
     await this.givingService.resumeRecurringGiving(id, churchId, user.sub, req.profile);
     return { success: true };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('transactions/:transactionId')
+  @RequirePermissions('giving:records:update')
+  @ApiUpdateEndpoint('Update a giving record')
+  async updateTransaction(
+    @Param('transactionId') id: string,
+    @Body() dto: UpdateTransactionDto,
+    @CurrentUser() user: SupabaseUser,
+    @Request() req: AuthenticatedRequest,
+  ): Promise<TransactionResponseDto> {
+    return this.givingService.updateTransaction(
+      id,
+      dto,
+      req.profile?.church_id || '',
+      user.sub,
+      req.profile,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('transactions/:transactionId')
+  @RequirePermissions('giving:records:delete')
+  @ApiDeleteEndpoint('Delete a giving record')
+  async deleteTransaction(
+    @Param('transactionId') id: string,
+    @CurrentUser() user: SupabaseUser,
+    @Request() req: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.givingService.deleteTransaction(
+      id,
+      req.profile?.church_id || '',
+      user.sub,
+      req.profile,
+    );
   }
 
   // ─── TRANSACTIONS ────────────────────────────────────────────────
