@@ -79,3 +79,7 @@ Build-time installation explicitly includes devDependencies even under productio
 Vercel CLI 65.9.0 forwards an explicit `--token` flag to curl even when placed before the passthrough delimiter. All release CLI calls now use the VERCEL_TOKEN child environment instead; credentials never appear in argv. Readiness uses a 20-second HTTP deadline, a 64 KiB response limit and at most three attempts. It requires HTTP 200 and the existing full health/origin/dependency contract, and reports only safe HTTP status, CLI exit or response-contract categories. Raw response bodies, CLI stderr and credentials remain suppressed.
 
 Verified the exact environment-auth command with CI-style variables against both current staging candidates: HTTP 200 and healthy responses. An explicit-token control probe reproduced curl exit 2 before any health request.
+
+## Native ESM dependency runtime — 2026-11-29
+
+NestJS config 12 is ESM-only. Vercel disables native require(esm) by default even on current Node runtimes. The versioned public `env.NODE_OPTIONS=--experimental-require-module` setting enables the documented interop for the CommonJS application in both Preview and Production. No hosted credential values are changed. The release regression starts real Node processes to reproduce the disabled-runtime failure and verify the configured opt-in. Source: https://vercel.com/docs/functions/runtimes/node-js/advanced-node-configuration
