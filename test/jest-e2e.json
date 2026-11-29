@@ -5,10 +5,18 @@
   "setupFiles": ["<rootDir>/test/e2e-env.ts"],
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
+    "^.+\\.[tj]s$": [
+      "ts-jest",
+      {
+        "tsconfig": {
+          "allowJs": true
+        }
+      }
+    ]
   },
   "moduleNameMapper": {
     "^@/(.*)$": "<rootDir>/src/$1"
   },
-  "maxWorkers": 1
+  "maxWorkers": 1,
+  "transformIgnorePatterns": ["/node_modules/(?!@nestjs/config/)"]
 }
