@@ -1719,6 +1719,7 @@ model Form {
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
+  deleted_at  DateTime? // Deleted forms retain submissions for audit, but cannot be restored
 
   church      Church           @relation(fields: [church_id], references: [id])
   branch      Branch?          @relation(fields: [branch_id], references: [id], onDelete: SetNull)

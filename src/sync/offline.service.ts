@@ -103,7 +103,13 @@ export class OfflineService {
       : [];
     const forms = this.can(viewer, 'forms:list:read')
       ? await this.prisma.form.findMany({
-          where: { ...where, archived_at: null, status: 'published', is_template: false },
+          where: {
+            ...where,
+            archived_at: null,
+            deleted_at: null,
+            status: 'published',
+            is_template: false,
+          },
           select: { id: true, branch_id: true, title: true, fields: true, updated_at: true },
           orderBy: { id: 'asc' },
           take: 501,
@@ -338,6 +344,7 @@ export class OfflineService {
         id: mutation.formId,
         ...scope,
         archived_at: null,
+        deleted_at: null,
         status: 'published',
         is_template: false,
       },

@@ -131,6 +131,7 @@ export class FormsService {
     const where: Prisma.FormWhereInput = {
       church_id: churchId,
       archived_at: query.archived === true ? { not: null } : null,
+      deleted_at: null,
     };
     const scope = this.branchScope.resolve(viewer);
     if (!scope.churchOnly)
@@ -268,7 +269,7 @@ export class FormsService {
   }
 
   /**
-   * Closes a form by setting its status to closed.
+   * Deletes a form from registers and public access, retaining submissions for audit.
    *
    * @param churchId - Church ID
    * @param formId - Form ID
@@ -281,11 +282,12 @@ export class FormsService {
     userId: string,
   ): Promise<{ success: boolean }> {
     const existing = await this.findFormOrFail(churchId, formId);
+    const deletedAt = new Date();
 
     await this.prisma.form.update({
       include: { branch: { select: { name: true } } },
       where: { id: formId },
-      data: { status: FormStatus.closed },
+      data: { status: FormStatus.closed, deleted_at: deletedAt },
     });
 
     await this.audit.log({
@@ -295,6 +297,7 @@ export class FormsService {
       action: 'DELETE',
       entityId: formId,
       oldValues: this.formToPlain(existing),
+      newValues: { status: FormStatus.closed, deleted_at: deletedAt.toISOString() },
     });
 
     return { success: true };
@@ -613,7 +616,12 @@ export class FormsService {
       where: { public_token: publicToken },
     });
 
-    if (!form?.is_public || form.status !== FormStatus.published || form.archived_at) {
+    if (
+      !form?.is_public ||
+      form.status !== FormStatus.published ||
+      form.archived_at ||
+      form.deleted_at
+    ) {
       throw new NotFoundException('Form not found');
     }
 
@@ -648,7 +656,7 @@ export class FormsService {
       where: { public_token: publicToken },
     });
 
-    if (!form) {
+    if (!form || form.deleted_at) {
       throw new NotFoundException('Form not found');
     }
 
@@ -887,11 +895,15 @@ export class FormsService {
     formId: string,
   ): Promise<Form & { branch?: { name: string } | null; _count?: { submissions: number } }> {
     const form = await this.prisma.form.findFirst({
-      where: { id: formId, church_id: churchId },
+      where: { id: formId, church_id: churchId, deleted_at: null },
       include: { branch: { select: { name: true } }, _count: { select: { submissions: true } } },
     });
 
-    if (!form || (form.branch_id && !this.branchScope.isVisible(undefined, form.branch_id))) {
+    if (
+      !form ||
+      form.deleted_at ||
+      (form.branch_id && !this.branchScope.isVisible(undefined, form.branch_id))
+    ) {
       throw new NotFoundException('Form not found');
     }
 
