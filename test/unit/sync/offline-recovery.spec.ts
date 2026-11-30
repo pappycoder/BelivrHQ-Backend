@@ -387,6 +387,7 @@ describe('Offline mutations preserve account scope, idempotency and optimistic c
           church_id: church,
           branch_id: branch,
           archived_at: null,
+          deleted_at: null,
           status: 'published',
           is_template: false,
         },

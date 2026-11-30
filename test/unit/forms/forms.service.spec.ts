@@ -284,19 +284,25 @@ describe('FormsService', () => {
   });
 
   describe('deleteForm', () => {
-    it('should close a form', async () => {
+    it('should remove a form from registers while retaining submission history', async () => {
       prisma.form.findFirst.mockResolvedValue(mockForm);
       prisma.form.update.mockResolvedValue({ ...mockForm, status: FormStatus.closed });
 
       const result = await service.deleteForm(mockChurchId, mockFormId, mockUserId);
 
       expect(result.success).toBe(true);
+      expect(prisma.form.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: FormStatus.closed, deleted_at: expect.any(Date) },
+        }),
+      );
+      expect(prisma.formSubmission.deleteMany).not.toHaveBeenCalled();
       expect(audit.log).toHaveBeenCalledWith(
         expect.objectContaining({ entity: 'form', action: 'DELETE' }),
       );
     });
 
-    it('should still work (purge/close path) on an archived form', async () => {
+    it('should delete an archived form without deleting answers', async () => {
       prisma.form.findFirst.mockResolvedValue({
         ...mockForm,
         archived_at: new Date('2026-08-28T10:00:00.000Z'),
@@ -307,6 +313,37 @@ describe('FormsService', () => {
 
       expect(result.success).toBe(true);
       expect(prisma.form.update).toHaveBeenCalled();
+    });
+  });
+
+  describe('deleted form access', () => {
+    it('excludes deleted forms from both active and archived registers', async () => {
+      prisma.form.count.mockResolvedValue(0);
+      prisma.form.findMany.mockResolvedValue([]);
+      for (const archived of [false, true]) {
+        await service.listForms(mockChurchId, { archived });
+        expect(prisma.form.findMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({ where: expect.objectContaining({ deleted_at: null }) }),
+        );
+      }
+    });
+    it('does not allow deleted forms to be restored or opened', async () => {
+      prisma.form.findFirst.mockResolvedValue({ ...mockForm, deleted_at: new Date() });
+      await expect(service.restoreForm(mockChurchId, mockFormId, mockUserId)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(prisma.form.update).not.toHaveBeenCalled();
+    });
+    it('does not expose a deleted published form through its old public link', async () => {
+      prisma.form.findUnique.mockResolvedValue({
+        ...mockForm,
+        is_public: true,
+        deleted_at: new Date(),
+      });
+      await expect(service.getPublicFormMeta('old-token')).rejects.toThrow(NotFoundException);
+      await expect(service.submitByPublicToken('old-token', { data: {} })).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 
