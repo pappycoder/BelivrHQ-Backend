@@ -133,12 +133,12 @@ export class FormsController {
   }
 
   /**
-   * Closes a form.
+   * Deletes a form while retaining its submission audit trail.
    */
   @Delete(':formId')
   @RequirePermissions('forms:list:delete')
   @HttpCode(HttpStatus.OK)
-  @ApiDeleteEndpoint('Close a form')
+  @ApiDeleteEndpoint('Delete a form')
   @ApiParam({ name: 'formId', description: 'Form UUID' })
   async deleteForm(
     @Param('formId') formId: string,
