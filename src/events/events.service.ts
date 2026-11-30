@@ -2036,6 +2036,7 @@ export class EventsService {
     churchId: string,
     userId: string,
     selectedDate?: string,
+    visitorIds: string[] = [],
   ): Promise<{ checkedIn: number; skipped: number }> {
     const event = await this.prisma.event.findFirst({
       where: {
@@ -2059,6 +2060,27 @@ export class EventsService {
       event.branch_id,
       this.requestContext.getStore()?.viewer,
     );
+
+    const requestedVisitors = [...new Set(visitorIds)];
+    const visitors = requestedVisitors.length
+      ? await this.prisma.visitor.findMany({
+          where: {
+            id: { in: requestedVisitors },
+            church_id: churchId,
+            archived_at: null,
+            deleted_at: null,
+            converted_member_id: null,
+            ...this.requestContext.branchOrSharedWhere(churchId),
+            ...(event.branch_id
+              ? { AND: [{ OR: [{ branch_id: event.branch_id }, { branch_id: null }] }] }
+              : {}),
+          },
+          select: { id: true, first_name: true, last_name: true },
+        })
+      : [];
+    if (visitors.length !== requestedVisitors.length) {
+      throw new NotFoundException('Visitor not available for this event');
+    }
 
     let checkedIn = 0;
     let skipped = 0;
@@ -2122,6 +2144,33 @@ export class EventsService {
       }
 
       checkedIn++;
+    }
+
+    // A returning visitor remains a visitor: never infer identity from a phone
+    // number or create a member/registration when recording visitor attendance.
+    for (const visitor of visitors) {
+      try {
+        await this.prisma.attendance.create({
+          data: {
+            church_id: churchId,
+            event_id: eventId,
+            visitor_id: visitor.id,
+            visitor_name: [visitor.first_name, visitor.last_name].filter(Boolean).join(' '),
+            attendance_date: attendanceDate,
+            checkin_at: checkedInAt,
+            ...(sessionId ? { session_id: sessionId } : {}),
+            category: 'unspecified',
+            source: 'walk_in',
+          },
+        });
+        checkedIn++;
+      } catch (error) {
+        if (isAttendanceDuplicate(error)) {
+          skipped++;
+          continue;
+        }
+        throw error;
+      }
     }
 
     if (checkedIn > 0) {

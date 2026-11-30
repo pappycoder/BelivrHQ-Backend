@@ -1,6 +1,6 @@
 import { AttendanceDateDto } from '../../common/dto/attendance-date.dto';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ArrayMaxSize, IsArray, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class BulkCheckInDto extends AttendanceDateDto {
   @ApiProperty({ description: 'Member IDs to check in', type: [String] })
@@ -8,6 +8,13 @@ export class BulkCheckInDto extends AttendanceDateDto {
   @IsUUID('4', { each: true })
   @IsNotEmpty()
   memberIds!: string[];
+
+  @ApiPropertyOptional({ description: 'Existing visitor IDs to check in', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  visitorIds?: string[];
 }
 
 export class WalkInCheckInDto extends AttendanceDateDto {
