@@ -584,6 +584,7 @@ export class EventsController {
       churchId,
       user.sub,
       dto.attendanceDate,
+      dto.visitorIds,
     );
   }
 

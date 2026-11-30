@@ -126,6 +126,82 @@ describe('EventsService', () => {
     );
   });
 
+  it('records an existing visitor identity without creating a member or registration', async () => {
+    prisma.event.findFirst.mockResolvedValue({ ...mockEvent, branch_id: 'west' });
+    prisma.visitor.findMany.mockResolvedValue([
+      { id: 'guest', first_name: 'Grace', last_name: 'Visitor' },
+    ]);
+    const result = await service.bulkCheckInAttendees(
+      mockEventId,
+      [],
+      mockChurchId,
+      mockUserId,
+      '2026-08-01',
+      ['guest', 'guest'],
+    );
+    expect(result).toEqual({ checkedIn: 1, skipped: 0 });
+    expect(prisma.visitor.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { in: ['guest'] },
+          church_id: mockChurchId,
+          AND: [{ OR: [{ branch_id: 'west' }, { branch_id: null }] }],
+          archived_at: null,
+          deleted_at: null,
+          converted_member_id: null,
+        }),
+      }),
+    );
+    expect(prisma.attendance.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          visitor_id: 'guest',
+          visitor_name: 'Grace Visitor',
+          event_id: mockEventId,
+          attendance_date: new Date('2026-08-01T00:00:00Z'),
+          source: 'walk_in',
+        }),
+      }),
+    );
+    expect(prisma.member.create).not.toHaveBeenCalled();
+    expect(prisma.eventRegistration.create).not.toHaveBeenCalled();
+    expect(prisma.eventRegistration.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects unavailable, foreign, converted or archived visitor batches before recording anyone', async () => {
+    prisma.event.findFirst.mockResolvedValue(mockEvent);
+    prisma.visitor.findMany.mockResolvedValue([]);
+    await expect(
+      service.bulkCheckInAttendees(
+        mockEventId,
+        [mockMemberId],
+        mockChurchId,
+        mockUserId,
+        '2026-08-01',
+        ['foreign'],
+      ),
+    ).rejects.toThrow('Visitor not available');
+    expect(prisma.attendance.create).not.toHaveBeenCalled();
+    expect(prisma.member.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('skips a repeated visitor check-in using the database uniqueness guard', async () => {
+    prisma.event.findFirst.mockResolvedValue(mockEvent);
+    prisma.visitor.findMany.mockResolvedValue([
+      { id: 'guest', first_name: 'Grace', last_name: null },
+    ]);
+    prisma.attendance.create.mockRejectedValue({
+      code: 'P2002',
+      meta: { target: ['event_id', 'visitor_id'] },
+    });
+    await expect(
+      service.bulkCheckInAttendees(mockEventId, [], mockChurchId, mockUserId, '2026-08-01', [
+        'guest',
+      ]),
+    ).resolves.toEqual({ checkedIn: 0, skipped: 1 });
+    expect(prisma.member.create).not.toHaveBeenCalled();
+  });
+
   it('rejects an event check-in date the event does not occur on', async () => {
     prisma.event.findFirst.mockResolvedValue(mockEvent);
     await expect(
