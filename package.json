@@ -83,7 +83,7 @@
     "seed": "ts-node --project tsconfig.seed.json prisma/seed.ts"
   },
   "dependencies": {
-    "@nestjs/bullmq": "^11.0.5",
+    "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^11.1.18",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^11.1.18",
