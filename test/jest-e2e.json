@@ -18,5 +18,5 @@
     "^@/(.*)$": "<rootDir>/src/$1"
   },
   "maxWorkers": 1,
-  "transformIgnorePatterns": ["/node_modules/(?!@nestjs/config/)"]
+  "transformIgnorePatterns": ["/node_modules/(?!@nestjs/(?:config|bullmq|bull-shared)/)"]
 }

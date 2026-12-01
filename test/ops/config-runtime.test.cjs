@@ -4,6 +4,9 @@ const { spawnSync } = require('node:child_process');
 const config = require('../../vercel.json');
 const probe = `try {
   const { ConfigService } = require('@nestjs/config');
+  const { BullModule, getQueueToken } = require('@nestjs/bullmq');
+  const { LoggerModule } = require('nestjs-pino');
+  if (!BullModule.forRoot || !LoggerModule.forRoot || getQueueToken('startup-probe') !== 'BullQueue_startup-probe') process.exit(3);
   if (new ConfigService({ startupProbe: true }).get('startupProbe') !== true) process.exit(2);
 } catch (error) { process.stdout.write(error.code || 'unknown'); process.exitCode = 1; }`;
 function load(options) {
