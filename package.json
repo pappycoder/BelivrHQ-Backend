@@ -73,11 +73,13 @@
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
     "ops:test:docker-context": "node --test test/ops/docker-context.test.cjs",
     "queues:failures": "node scripts/queue-failures.cjs",
-    "release:test": "node --test test/ops/release-gate.test.cjs test/ops/workflow-policy.test.cjs test/ops/ci-pull-requests.test.cjs test/ops/runtime-diagnostics.test.cjs test/ops/config-runtime.test.cjs",
+    "release:test": "node --test test/ops/release-gate.test.cjs test/ops/release-safety.test.cjs test/ops/workflow-policy.test.cjs test/ops/staging-main-pr.test.cjs test/ops/ci-pull-requests.test.cjs test/ops/runtime-diagnostics.test.cjs test/ops/config-runtime.test.cjs",
     "readiness:smoke": "node scripts/readiness-smoke.cjs",
     "readiness:smoke:check": "node --test test/ops/readiness-smoke.test.cjs",
     "security:audit": "node scripts/security-audit.cjs",
-    "security:test": "node --test test/ops/audit-policy.test.cjs"
+    "security:test": "node --test test/ops/audit-policy.test.cjs",
+    "db:staging": "node scripts/staging-copy.cjs",
+    "db:staging:test": "node --test test/ops/staging-copy.test.cjs"
   },
   "prisma": {
     "seed": "ts-node --project tsconfig.seed.json prisma/seed.ts"
@@ -189,6 +191,7 @@
     "glob@>=9 <14.0.2": "^14.0.6",
     "minimatch@>=7 <11.0.1": "^11.0.8",
     "effect": "^3.22.1",
-    "cross-spawn@>=7 <8": "^7.1.0"
+    "cross-spawn@>=7 <8": "^7.1.0",
+    "terser": "^5.51.3"
   }
 }

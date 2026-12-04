@@ -35,3 +35,7 @@ Use a working staging API and persistent worker with isolated data and provider 
 The local mock load server and historical October results are not evidence of current application capacity. The compiled API/worker readiness smoke proves controlled processing and outage detection, not supported concurrent users. Run `npm run readiness:smoke` only with explicit disposable loopback `SMOKE_DATABASE_URL` (a test database) and `SMOKE_REDIS_URL`; it rejects hosted targets and cleans only its random Redis namespace.
 
 Do not derive production thresholds or concurrent-user promises until representative measurements exist. Production load generation, real provider sends and charges require an explicitly agreed operational scope.
+
+## Staging-only full copy
+
+Use [STAGING-DATA-COPY.md](STAGING-DATA-COPY.md) for legacy/live to staging copies including Auth and file bytes. The older public-only console archives are not sufficient for this task.

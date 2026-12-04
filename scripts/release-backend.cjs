@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const {
   settings,
+  assertStagingAcceptance,
   assertCurrentHead,
   assertReleaseMode,
   assertHostedReleaseMode,
@@ -17,11 +18,13 @@ async function main() {
   if (process.argv[2] === 'preflight') {
     assertCurrentHead(process.env);
     assertHostedReleaseMode(process.env);
+    await assertStagingAcceptance(process.env);
     if (settings(process.env).environment === 'preview') assertPreviewIsolation(process.env);
     console.log('Release configuration and checked branch head verified.');
     return;
   }
-  if (!['prepare', 'promote'].includes(process.argv[2])) throw new ReleaseError('Use preflight, prepare or promote.');
+  if (!['prepare', 'promote'].includes(process.argv[2]))
+    throw new ReleaseError('Use preflight, prepare or promote.');
   fs.mkdirSync('.vercel', { recursive: true, mode: 0o700 });
   fs.writeFileSync(
     '.vercel/project.json',
@@ -35,7 +38,9 @@ async function main() {
     fs.writeFileSync(manifestPath, JSON.stringify(manifest), { mode: 0o600 });
     console.log('Candidate prepared without changing canonical domains.');
   } else {
-    console.log(JSON.stringify(await promote(process.env, JSON.parse(fs.readFileSync(manifestPath, 'utf8')))));
+    console.log(
+      JSON.stringify(await promote(process.env, JSON.parse(fs.readFileSync(manifestPath, 'utf8')))),
+    );
   }
 }
 main().catch((error) => {

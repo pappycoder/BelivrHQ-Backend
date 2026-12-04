@@ -21,7 +21,7 @@ test('every validation is required and failures, cancellation or skips block dep
   const checks = workflow.jobs.checks;
   assert.equal(checks.if, 'always()');
   const validations = Object.keys(workflow.jobs).filter(
-    (name) => !['checks', 'prepare', 'promote', 'pull-requests'].includes(name),
+    (name) => !['checks', 'prepare', 'promote', 'pull-requests', 'staging-pr'].includes(name),
   );
   assert.deepEqual([...checks.needs].sort(), validations.sort());
   assert.equal(release.needs, 'checks');
@@ -109,4 +109,38 @@ test('build installation includes development tools despite production defaults'
   assert.equal(install.env.NODE_ENV, 'production');
   assert.equal(install.env.NPM_CONFIG_OMIT, 'dev');
   assert.ok(steps.findIndex((step) => step.run === config.buildCommand) > steps.indexOf(install));
+});
+
+test('staging evidence has read-only Actions access and credentials only during release operations', () => {
+  for (const name of ['prepare', 'promote']) {
+    const job = workflow.jobs[name];
+    assert.equal(job.permissions.contents, 'read');
+    assert.equal(job.permissions.actions, 'read');
+    assert.equal(job.env.GH_TOKEN, undefined);
+    for (const step of job.steps) {
+      if (/ (preflight|prepare|promote)$/.test(step.run || '')) {
+        assert.equal(step.env.GH_TOKEN, '${{ github.token }}');
+      } else assert.equal(step.env?.GH_TOKEN, undefined);
+    }
+  }
+});
+test('production acceptance runs during preflight before migrations and again before upload and promotion', () => {
+  const cli = fs.readFileSync('scripts/release-backend.cjs', 'utf8');
+  assert.match(cli, /await assertStagingAcceptance\(\s*process\.env/);
+  const source = fs.readFileSync('scripts/lib/release-gate.cjs', 'utf8');
+  const prepareSource = source.slice(
+    source.indexOf('async function prepare('),
+    source.indexOf('async function promote('),
+  );
+  assert.ok(prepareSource.indexOf('await safety.assertStagingAcceptance') >= 0);
+  assert.ok(
+    prepareSource.indexOf('await safety.assertStagingAcceptance') <
+      prepareSource.indexOf('const deployed'),
+  );
+  const promoteSource = source.slice(source.indexOf('async function promote('));
+  assert.ok(
+    promoteSource.indexOf('await safety.assertStagingAcceptance') <
+      promoteSource.indexOf('await safety.release'),
+  );
+  assert.equal(workflow.jobs.promote['timeout-minutes'], 20);
 });

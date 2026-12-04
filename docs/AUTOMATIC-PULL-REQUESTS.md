@@ -13,3 +13,5 @@ GitHub may place workflows triggered by token-created PRs in an approval-require
 Validation: `npm run release:test` includes the PR evidence, stale-head, duplicate/race, failed-check, repository-boundary and job-permission regressions.
 
 References: [repository Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository), [GitHub token behavior](https://docs.github.com/en/actions/concepts/security/github_token).
+
+The separate staging-to-main release job is documented in [STAGING-MAIN-PULL-REQUESTS.md](STAGING-MAIN-PULL-REQUESTS.md). It waits for deployment and smoke checks, opens only a main PR, and does not enable the feature-branch automation described above.
