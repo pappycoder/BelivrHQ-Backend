@@ -17,6 +17,10 @@ const env = {
   GITHUB_REF_NAME: 'main',
   GITHUB_EVENT_NAME: 'push',
   GITHUB_SHA: sha,
+  GITHUB_REPOSITORY: 'example/belivrhq',
+  GITHUB_RUN_ID: '123',
+  GITHUB_RUN_ATTEMPT: '1',
+  GH_TOKEN: 'synthetic-github-token',
   BACKEND_RELEASE_ENABLED: 'true',
   VERCEL_TOKEN: 'synthetic-token',
   VERCEL_PROJECT_ID: 'prj_YRk2tzdbC5c5K9cUpjNMvHzN58YU',
@@ -44,9 +48,72 @@ const body = () => ({
 function fake(options = {}) {
   const calls = [];
   let heads = 0;
+  let routed = 'dpl_previous';
   const run = (command, args, spawnOptions) => {
     calls.push([command, args, spawnOptions]);
     let output = '';
+    if (args[0] === 'promote') routed = 'dpl_candidate';
+    if (args[0] === 'alias') routed = args[2];
+    if (command === 'gh') {
+      const output = args[1].includes('/attempts/')
+        ? {
+            id: 456,
+            run_attempt: 1,
+            status: 'completed',
+            conclusion: 'success',
+            event: 'push',
+            head_branch: 'staging',
+            head_sha: 'b'.repeat(40),
+            path: '.github/workflows/ci.yml',
+            repository: { full_name: env.GITHUB_REPOSITORY },
+            head_repository: { full_name: env.GITHUB_REPOSITORY },
+          }
+        : args[1].includes('/git/trees/')
+          ? { truncated: false, tree: [{ path: 'prisma', type: 'tree', sha }] }
+          : { sha: 'b'.repeat(40), tree: { sha } };
+      return { status: 0, stdout: JSON.stringify(output) };
+    }
+    if (command === 'curl') {
+      const url = args[args.length - 1];
+      const response = body();
+      if (url.includes('/login'))
+        return { status: 0, stdout: '<html>Login</html>\n__RELEASE_HTTP_STATUS__:200' };
+      if (url.includes('/profiles/me'))
+        return { status: 0, stdout: '{"success":false}\n__RELEASE_HTTP_STATUS__:401' };
+      return { status: 0, stdout: JSON.stringify(response) + '\n__RELEASE_HTTP_STATUS__:200' };
+    }
+    if (args[0] === 'api' && args[1].startsWith('/v4/aliases/')) {
+      const domain = args[1].split('/').pop().split('?')[0];
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          alias: domain,
+          projectId: env.VERCEL_PROJECT_ID,
+          deploymentId: !options.preview && domain.startsWith('staging') ? 'dpl_staged' : routed,
+        }),
+      };
+    }
+    if (args[0] === 'api' && /\/v13\/deployments\/(dpl_staged|dpl_previous)$/.test(args[1])) {
+      const staged = args[1].endsWith('dpl_staged');
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          id: staged ? 'dpl_staged' : 'dpl_previous',
+          projectId: env.VERCEL_PROJECT_ID,
+          readyState: 'READY',
+          target: staged || options.preview ? null : 'production',
+          meta: {
+            releaseSafetyVersion: '1',
+            releaseRepository: env.GITHUB_REPOSITORY,
+            releaseRunId: '456',
+            releaseRunAttempt: '1',
+            readinessReleaseSha: staged ? 'b'.repeat(40) : 'c'.repeat(40),
+            releaseSourceTree: sha,
+          },
+        }),
+      };
+    }
+
     if (command === 'git' && args[0] === 'ls-remote')
       output = `${options.stale && ++heads > 1 ? 'b'.repeat(40) : sha}\trefs/heads/main`;
     else if (command === 'git' && args[0] === 'rev-parse') output = sha;
@@ -106,7 +173,17 @@ function fake(options = {}) {
         readyState: options.buildFailure ? 'ERROR' : 'READY',
         projectId: options.wrongProject ? 'prj_other' : 'prj_YRk2tzdbC5c5K9cUpjNMvHzN58YU',
         target: options.preview ? null : 'production',
-        meta: { readinessReleaseSha: options.wrongCommit ? 'b'.repeat(40) : sha },
+        meta: {
+          ...{
+            releaseSafetyVersion: '1',
+            releaseRepository: env.GITHUB_REPOSITORY,
+            releaseRunId: '123',
+            releaseRunAttempt: '1',
+            releaseSourceTree: sha,
+            releaseDatabaseTree: sha,
+          },
+          readinessReleaseSha: options.wrongCommit ? 'b'.repeat(40) : sha,
+        },
       });
     else if (args[0] === 'curl')
       output = JSON.stringify(

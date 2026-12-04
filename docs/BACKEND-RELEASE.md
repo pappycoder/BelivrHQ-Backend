@@ -1,5 +1,7 @@
 # CI-controlled backend releases
 
+Current staging acceptance, public post-release checks and Hobby-compatible recovery: [Release safety](HOBBY-RELEASE-SAFETY.md). This supersedes the earlier readiness-only promotion sequence below.
+
 The operator requested that failed CI must not deploy automatically to Vercel. Root `vercel.json` disables Git deployments. Read-only provider checks verified `gitProviderOptions.createDeployments=disabled` on both main BelivrHQ Vercel projects. GitHub Actions is the deployment path; the updated workflow still needs to land before it can run this release sequence.
 
 Only the primary `belivrhq` projects are enabled in the workflow matrix. The latest operator instruction selected one shared deployment token for this organization. Legacy release profiles remain documented in `config/releases.json`, but legacy CI deployment is on hold and no legacy token is used. Do not enable its matrix profile without separately verifying its credentials, isolated database, domains and hosted Git-deployment controls. This pass did not verify the legacy project's current hosted Git setting with the primary account.

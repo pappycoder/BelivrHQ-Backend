@@ -3,6 +3,7 @@ const { spawnSync } = require('node:child_process');
 class ReleaseError extends Error {}
 
 const PROFILES = require('../../config/releases.json');
+const { createReleaseSafety } = require('./release-safety.cjs');
 const TARGETS = { main: PROFILES.primary.main, staging: PROFILES.primary.staging };
 
 const QUEUES = [
@@ -35,7 +36,15 @@ function settings(env) {
 }
 
 function execute(command, args, runner = spawnSync) {
-  const result = runner(command, args, { encoding: 'utf8', timeout: 660000 });
+  const timeout =
+    command === 'curl'
+      ? 25000
+      : command === 'vercel' && args[0] === 'api'
+        ? 30000
+        : command === 'vercel' && ['promote', 'rollback', 'alias'].includes(args[0])
+          ? 180000
+          : 660000;
+  const result = runner(command, args, { encoding: 'utf8', timeout });
   if (result.status !== 0 || result.error) {
     const operation =
       command === 'vercel' &&
@@ -106,11 +115,12 @@ function healthy(body) {
 function command(env, runner) {
   // CLI 65.9 forwards --token to curl even before its passthrough delimiter.
   // Authenticate in the child environment; never put credentials in argv.
-  const authenticated = (program, args, options) =>
-    runner(program, args, {
-      ...options,
-      env: { ...process.env, VERCEL_TOKEN: env.VERCEL_TOKEN },
-    });
+  const authenticated = (program, args, options) => {
+    const childEnv = { ...process.env, VERCEL_TOKEN: env.VERCEL_TOKEN };
+    delete childEnv.GH_TOKEN;
+    delete childEnv.GITHUB_TOKEN;
+    return runner(program, args, { ...options, env: childEnv });
+  };
   return (args) => {
     const delimiter = args.indexOf('--');
     const split = delimiter < 0 ? args.length : delimiter;
@@ -171,7 +181,7 @@ function assertPreviewIsolation(env, runner = spawnSync, vc = command(env, runne
       'Checked Preview candidates require standard Preview variables without branch overrides.',
     );
 }
-function inspectCandidate(env, candidate, vc) {
+function inspectCandidate(env, candidate, vc, runner) {
   if (!/^dpl_[a-zA-Z0-9]+$/.test(candidate || ''))
     throw new ReleaseError('Invalid candidate identity.');
   const target = settings(env);
@@ -186,6 +196,12 @@ function inspectCandidate(env, candidate, vc) {
       : ![null, undefined, 'preview'].includes(info.target) || !!info.customEnvironment)
   )
     throw new ReleaseError('Candidate identity, target or checked commit could not be verified.');
+  if (
+    Object.entries(safety.metadata(env, runner)).some(([key, value]) => info.meta?.[key] !== value)
+  )
+    throw new ReleaseError(
+      'Candidate release safety metadata does not match this workflow attempt.',
+    );
 }
 async function checkReadiness(env, deployment, vc, wait) {
   let reason = 'invalid response';
@@ -229,12 +245,23 @@ async function checkReadiness(env, deployment, vc, wait) {
   );
 }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const safety = createReleaseSafety({
+  ReleaseError,
+  execute,
+  settings,
+  command,
+  healthy,
+  profiles: PROFILES,
+  backend: true,
+});
 async function prepare(env, runner = spawnSync, wait = delay) {
   const target = settings(env);
   assertCurrentHead(env, runner);
   assertHostedReleaseMode(env, runner);
   const vc = command(env, runner);
   if (target.environment === 'preview') assertPreviewIsolation(env, runner, vc);
+  await safety.assertStagingAcceptance(env, runner, wait);
+  const releaseMetadata = safety.metadata(env, runner);
   const deployed = JSON.parse(
     vc([
       'deploy',
@@ -248,6 +275,7 @@ async function prepare(env, runner = spawnSync, wait = delay) {
       '--json',
       '--meta',
       `readinessReleaseSha=${env.GITHUB_SHA}`,
+      ...Object.entries(releaseMetadata).flatMap(([key, value]) => ['--meta', `${key}=${value}`]),
     ]),
   );
   // CLI 65.9 emits raw JSON normally and an envelope in agent mode.
@@ -278,7 +306,7 @@ async function prepare(env, runner = spawnSync, wait = delay) {
     }
     // READY still has to pass every identity and application readiness check below.
   }
-  inspectCandidate(env, candidate.id, vc);
+  inspectCandidate(env, candidate.id, vc, runner);
   await checkReadiness(env, candidate.id, vc, wait);
   return {
     commit: env.GITHUB_SHA,
@@ -303,12 +331,12 @@ async function promote(env, manifest, runner = spawnSync, wait = delay) {
   assertCurrentHead(env, runner);
   assertHostedReleaseMode(env, runner);
   const vc = command(env, runner);
-  inspectCandidate(env, manifest.deployment, vc);
+  inspectCandidate(env, manifest.deployment, vc, runner);
   await checkReadiness(env, manifest.deployment, vc, wait);
   assertCurrentHead(env, runner);
-  if (target.environment === 'production') vc(['promote', manifest.deployment, '--yes']);
-  else vc(['alias', 'set', manifest.deployment, target.domain]);
-  await checkReadiness(env, `https://${target.domain}`, vc, wait);
+  await safety.assertStagingAcceptance(env, runner, wait);
+  assertCurrentHead(env, runner);
+  await safety.release(env, manifest, vc, runner, wait);
   return { commit: env.GITHUB_SHA, deployment: manifest.deployment, domain: target.domain };
 }
 // Retained for isolated regression simulations; CI invokes separate prepare/promote phases.
@@ -318,6 +346,7 @@ async function publish(env, runner = spawnSync, wait = delay) {
 
 module.exports = {
   ReleaseError,
+  assertStagingAcceptance: safety.assertStagingAcceptance,
   settings,
   assertCurrentHead,
   assertReleaseMode,
