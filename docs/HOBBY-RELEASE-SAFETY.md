@@ -55,6 +55,11 @@ can proceed, but smoke failure requires manual recovery. Never automatically rev
 data, keys or external side effects. Unchanged files are a conservative compatibility check,
 not proof against database drift or every application/data incompatibility.
 
+## Automatic main PR after staging
+
+After promotion and smoke verification, the staging-only `staging-pr` job opens or reuses
+a staging-to-main PR. Review and merging stay manual. See [activation and behavior](STAGING-MAIN-PULL-REQUESTS.md).
+
 ## First rollout and everyday operation
 
 - Land these changes on `staging` first in each repository and let its entire workflow
