@@ -22,7 +22,17 @@ test(
       return r.stdout;
     };
     try {
-      local('initdb', ['-D', data, '-A', 'trust', '-U', 'postgres', '--no-locale', '-E', 'UTF8']);
+      local('initdb', [
+        '-D',
+        data,
+        '-A',
+        'trust',
+        '-U',
+        'fixture_admin',
+        '--no-locale',
+        '-E',
+        'UTF8',
+      ]);
       local('pg_ctl', [
         '-D',
         data,
@@ -39,7 +49,7 @@ test(
       const client = async (role, readonly = false) => {
         const c = new Client({
           host: root,
-          user: 'postgres',
+          user: role === 'bootstrap' ? 'fixture_admin' : 'postgres',
           database: dbName[role] || 'postgres',
           options: readonly ? '-c default_transaction_read_only=on' : '',
         });
@@ -48,10 +58,17 @@ test(
         clients.push(c);
         return c;
       };
-      let admin = await client('admin');
+      let admin = await client('bootstrap');
+      await admin.query('CREATE ROLE postgres SUPERUSER LOGIN');
       await admin.query('CREATE ROLE anon');
-      for (const name of Object.values(dbName)) await admin.query(`CREATE DATABASE ${name}`);
+      for (const name of Object.values(dbName))
+        await admin.query(`CREATE DATABASE ${name} OWNER postgres`);
       await admin.end();
+      require('ts-node').register({
+        transpileOnly: true,
+        project: path.resolve(__dirname, '../../tsconfig.seed.json'),
+      });
+      const { encryptStored } = require('../../src/config/stored-encryption.ts');
       const users = {
           legacy: crypto.randomUUID(),
           live: crypto.randomUUID(),
@@ -62,6 +79,10 @@ test(
         const c = await client(role);
         await c.query(
           `CREATE SCHEMA auth;CREATE TABLE auth.schema_migrations(version text PRIMARY KEY);INSERT INTO auth.schema_migrations VALUES ('provider-version');CREATE TABLE auth.users(id uuid PRIMARY KEY,encrypted_password text);CREATE TABLE auth.identities(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id),identity_data jsonb);CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id));CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users(id),name text,avatar_url text);CREATE TABLE public.verified_mfa_sessions(user_id uuid,session_id uuid);ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;CREATE POLICY owner_only ON public.profiles FOR SELECT USING (false);CREATE FUNCTION public.private_value() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';REVOKE ALL ON FUNCTION public.private_value() FROM PUBLIC;CREATE SCHEMA storage;CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text REFERENCES storage.buckets(id),name text,owner uuid,owner_id text,metadata jsonb,version text,UNIQUE(bucket_id,name));`,
+        );
+        // Source bodies intentionally differ; the original staging function must win.
+        await c.query(
+          `CREATE FUNCTION public.rls_auto_enable() RETURNS event_trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$BEGIN /* ${role} */ IF current_setting('session_replication_role')='replica' THEN RAISE EXCEPTION 'RLS watcher fired in restore'; END IF; END$$; REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC; CREATE EVENT TRIGGER ensure_rls ON ddl_command_end WHEN TAG IN ('CREATE TABLE','CREATE TABLE AS','SELECT INTO') EXECUTE FUNCTION public.rls_auto_enable();`,
         );
         const uid = users[role],
           name = uid + '/avatar.png',
@@ -74,6 +95,34 @@ test(
         ]);
         await c.query('INSERT INTO auth.sessions VALUES ($1,$1)', [uid]);
         await c.query('INSERT INTO public.verified_mfa_sessions VALUES ($1,$1)', [uid]);
+        await c.query(
+          'CREATE TABLE public.profile_authenticators(user_id uuid PRIMARY KEY REFERENCES auth.users(id),secret_ciphertext text);CREATE TABLE public.pastoral_notes(id uuid PRIMARY KEY,content text);CREATE TABLE public.integration_accounts(id uuid PRIMARY KEY,church_id text,provider text,ciphertext text)',
+        );
+        await c.query('INSERT INTO public.profile_authenticators VALUES ($1,$2)', [
+          uid,
+          encryptStored(
+            'TWO_FACTOR_ENCRYPTION_KEY',
+            'a'.repeat(64),
+            'synthetic-factor',
+            'churchos:totp:v1:' + uid,
+          ),
+        ]);
+        await c.query('INSERT INTO public.pastoral_notes VALUES ($1,$2)', [
+          uid,
+          encryptStored('PASTORAL_ENCRYPTION_KEY', 'a'.repeat(64), 'synthetic-note'),
+        ]);
+        await c.query('INSERT INTO public.integration_accounts VALUES ($1,$2,$3,$4)', [
+          uid,
+          role,
+          'test',
+          encryptStored(
+            'INTEGRATIONS_ENCRYPTION_KEY',
+            'a'.repeat(64),
+            'synthetic-account',
+            `${role}:${uid}:test:v1`,
+          ),
+        ]);
+
         await c.query('INSERT INTO public.profiles VALUES ($1,$2,$3)', [
           uid,
           role,
@@ -102,7 +151,8 @@ test(
         for (const key of KEY_NAMES) credentials[role][key] = 'a'.repeat(64);
       }
       const operations = [];
-      let injectCorruption = false,
+      let injectDatabaseFailure = false,
+        injectCorruption = false,
         corruptNextStageRead = false;
       const runner = (program, args, options = {}) => {
         if (args.includes('--version'))
@@ -113,6 +163,14 @@ test(
         assert.ok(role);
         if (options.env.PGOPTIONS.includes('read_only=off')) assert.equal(role, 'staging');
         operations.push([role, path.basename(program), options.env.PGOPTIONS]);
+        if (injectDatabaseFailure && path.basename(program) === 'psql') {
+          injectDatabaseFailure = false;
+          const script = args[args.indexOf('--file') + 1];
+          fs.appendFileSync(
+            script,
+            "\nDO $fixture$ BEGIN RAISE EXCEPTION 'injected database failure'; END $fixture$;\n",
+          );
+        }
         const r = spawnSync(program, args, {
           ...options,
           env: {
@@ -126,13 +184,10 @@ test(
         });
         if (r.status !== 0)
           console.error('LOCAL FIXTURE ' + path.basename(program) + ': ' + r.stderr);
-        if (
-          injectCorruption &&
-          path.basename(program) === 'psql' &&
-          args.some((a) => a.includes('/live-')) &&
-          r.status === 0
-        )
+        if (injectCorruption && path.basename(program) === 'psql' && r.status === 0) {
+          injectCorruption = false;
           corruptNextStageRead = true;
+        }
         return r;
       };
       const transport = async (url, opts) => {
@@ -196,9 +251,41 @@ test(
         }
         return new Response('{}', { status: 200 });
       };
-      const driver = createDriver({ bin, runner, transport, connect: (t) => client(t.role, true) });
+      const keyFile = path.join(root, 'backup.key');
+      fs.writeFileSync(keyFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+      const vault = require('../../scripts/ops/staging-copy-vault.cjs').createVault(keyFile);
+      // Synthetic test data only: pretend this fixture volume is durable. Production uses real statfs.
+      const driver = createDriver({
+        bin,
+        runner,
+        transport,
+        connect: (t) => client(t.role, true),
+        vault,
+        statfs: (p) => ({
+          ...fs.statfsSync(p),
+          type: path.resolve(p) === path.resolve(os.tmpdir()) ? 0x01021994 : 0xef53,
+        }),
+      });
+      const costPolicy = {
+        version: 1,
+        runner: 'local',
+        backups: 'encrypted-local',
+        checkedAt: new Date().toISOString(),
+        maxEstimatedTransferBytes: 1024 * 1024 * 1024,
+        projects: Object.fromEntries(
+          Object.entries(PROJECTS).map(([role, ref]) => [role, { ref, plan: 'Free' }]),
+        ),
+      };
       // Managed origin-only DDL watchers must remain installed without firing during restore.
       const triggerAdmin = await client('staging');
+      await triggerAdmin.query('ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO anon');
+      await assert.rejects(
+        driver.inspect(
+          require('../../scripts/ops/staging-copy.cjs').connection('staging', credentials.staging),
+        ),
+        /Global default privileges/,
+      );
+      await triggerAdmin.query('ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM anon');
       await triggerAdmin.query(
         "CREATE SCHEMA provider; CREATE FUNCTION provider.reject_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'DDL watcher fired during restore'; END$$; CREATE EVENT TRIGGER provider_watch ON ddl_command_end EXECUTE FUNCTION provider.reject_ddl()",
       );
@@ -210,10 +297,32 @@ test(
         driver.inspect(
           require('../../scripts/ops/staging-copy.cjs').connection('staging', credentials.staging),
         ),
-        /replica\/always triggers/,
+        /replica\/always.*triggers/i,
       );
       await triggerAdmin.query('ALTER EVENT TRIGGER provider_watch ENABLE');
+      const protectionBefore = (
+        await driver.inspect(
+          require('../../scripts/ops/staging-copy.cjs').connection('staging', credentials.staging),
+        )
+      ).eventTriggers;
+      await triggerAdmin.query(
+        'GRANT SET ON PARAMETER session_replication_role TO postgres; ALTER ROLE postgres NOSUPERUSER',
+      );
+      assert.equal(
+        (await triggerAdmin.query('SELECT rolsuper FROM pg_roles WHERE rolname=current_user'))
+          .rows[0].rolsuper,
+        false,
+      );
       await triggerAdmin.end();
+      await assert.rejects(
+        driver.inspect(
+          require('../../scripts/ops/staging-copy.cjs').connection('legacy', {
+            ...credentials.legacy,
+            PASTORAL_ENCRYPTION_KEY: 'b'.repeat(64),
+          }),
+        ),
+        /cannot authenticate/,
+      );
       for (const operation of ['restore', 'verify']) {
         const original = driver[operation];
         driver[operation] = async (...args) => {
@@ -232,7 +341,16 @@ test(
         maintenance: 'STAGING_WRITERS_AND_OUTBOUND_STOPPED',
         directory: path.join(root, 'copies'),
         driver,
+        costPolicy,
       });
+      assert.ok(fs.existsSync(path.join(result.stagingBackup, 'manifest.enc')));
+      assert.ok(!fs.existsSync(path.join(result.stagingBackup, 'database.dump')));
+      const independentVault = require('../../scripts/ops/staging-copy-vault.cjs').createVault(
+        keyFile,
+      );
+      const reopened = await independentVault.open(result.stagingBackup);
+      assert.equal(reopened.manifest.role, 'staging');
+      independentVault.cleanup();
       assert.deepEqual(result.verification, { database: true, auth: true, storage: true });
       const stage = await client('staging');
       assert.equal(
@@ -269,6 +387,25 @@ test(
         (await stage.query('SELECT owner_id FROM storage.objects')).rows[0].owner_id,
         users.legacy,
       );
+      assert.deepEqual(
+        (
+          await driver.inspect(
+            require('../../scripts/ops/staging-copy.cjs').connection(
+              'staging',
+              credentials.staging,
+            ),
+          )
+        ).eventTriggers,
+        protectionBefore,
+      );
+      assert.equal(
+        (
+          await stage.query(
+            "SELECT has_function_privilege('anon','public.rls_auto_enable()','EXECUTE') AS allowed",
+          )
+        ).rows[0].allowed,
+        false,
+      );
       await stage.end();
       injectCorruption = true;
       await assert.rejects(
@@ -279,6 +416,20 @@ test(
           maintenance: 'STAGING_WRITERS_AND_OUTBOUND_STOPPED',
           directory: path.join(root, 'copies'),
           driver,
+          costPolicy,
+        }),
+        /previous staging snapshot was restored and verified/,
+      );
+      injectDatabaseFailure = true;
+      await assert.rejects(
+        execute({
+          source: 'live',
+          credentials,
+          confirmation: makePlan('live', credentials).confirmation,
+          maintenance: 'STAGING_WRITERS_AND_OUTBOUND_STOPPED',
+          directory: path.join(root, 'copies'),
+          driver,
+          costPolicy,
         }),
         /previous staging snapshot was restored and verified/,
       );
@@ -291,6 +442,25 @@ test(
         (await recovered.query('SELECT encrypted_password FROM auth.users')).rows[0]
           .encrypted_password,
         'bcrypt-preserved-legacy',
+      );
+      assert.deepEqual(
+        (
+          await driver.inspect(
+            require('../../scripts/ops/staging-copy.cjs').connection(
+              'staging',
+              credentials.staging,
+            ),
+          )
+        ).eventTriggers,
+        protectionBefore,
+      );
+      assert.equal(
+        (
+          await recovered.query(
+            "SELECT count(*) FROM pg_namespace WHERE nspname='belivrhq_copy_preserve'",
+          )
+        ).rows[0].count,
+        '0',
       );
       await recovered.end();
       assert.deepEqual([...files.staging.values()], [Buffer.from('legacy-private-avatar')]);
