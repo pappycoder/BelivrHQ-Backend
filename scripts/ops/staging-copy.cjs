@@ -141,7 +141,8 @@ function configuredKeys(values, name) {
   const active = normalize(values[name]);
   let previous = [];
   try {
-    previous = values[name + '_PREVIOUS_KEYS'] ? JSON.parse(values[name + '_PREVIOUS_KEYS']) : [];
+    const raw = values[name + '_PREVIOUS_KEYS'];
+    previous = Array.isArray(raw) ? raw : raw ? JSON.parse(raw) : [];
   } catch {
     throw new CopyError(`Invalid ${name}_PREVIOUS_KEYS JSON.`);
   }
@@ -151,10 +152,21 @@ function configuredKeys(values, name) {
   );
   return [...new Set([active, ...previous.map(normalize)])];
 }
-function keyCompatibility(from, to) {
+function keyCompatibility(from, to, encryptedRows) {
   for (const name of KEY_NAMES) {
-    const source = configuredKeys(from.values, name),
-      staging = configuredKeys(to.values, name);
+    const staging = configuredKeys(to.values, name);
+    check(
+      name !== 'PASTORAL_ENCRYPTION_KEY' || !staging.includes('dev-only-change-in-production-32b'),
+      'Development fallback keys cannot be used by staging; use reviewed re-encryption instead.',
+    );
+    if (encryptedRows !== undefined) {
+      check(
+        Number.isSafeInteger(encryptedRows[name]) && encryptedRows[name] >= 0,
+        'Missing encrypted-record inventory.',
+      );
+      if (encryptedRows[name] === 0) continue;
+    }
+    const source = configuredKeys(from.values, name);
     check(
       source.every((key) => staging.includes(key)),
       `Staging ${name} active/previous keys do not cover the source key set. Configure staging key overlap before copying; no keys were changed.`,
@@ -213,10 +225,18 @@ async function inspect(source, credentials, driver) {
   const sourceInfo = await driver.inspect(from),
     stagingInfo = await driver.inspect(to);
   await driver.compatible(sourceInfo, stagingInfo);
-  keyCompatibility(from, to);
+  keyCompatibility(from, to, sourceInfo.encryptedRows);
   return { ...makePlan(source, credentials), sourceInfo, stagingInfo };
 }
-async function execute({ source, credentials, confirmation, maintenance, directory, driver }) {
+async function execute({
+  source,
+  credentials,
+  confirmation,
+  maintenance,
+  directory,
+  driver,
+  costPolicy,
+}) {
   const plan = makePlan(source, credentials);
   check(
     confirmation === plan.confirmation,
@@ -239,6 +259,12 @@ async function execute({ source, credentials, confirmation, maintenance, directo
   try {
     const evidence = await inspect(source, credentials, driver);
     const { from, to } = route(source, credentials);
+    const cost = require('./staging-copy-cost.cjs').checkCost(
+      costPolicy,
+      source,
+      evidence.sourceInfo,
+      evidence.stagingInfo,
+    );
     driver.checkSpace(root, evidence.sourceInfo, evidence.stagingInfo);
     // Both complete bundles (database, Auth, file bytes, key recovery) must verify before any write.
     const sourceBundle = await driver.snapshot(from, root);
@@ -247,8 +273,8 @@ async function execute({ source, credentials, confirmation, maintenance, directo
     await driver.verifyBundle(backup);
     await driver.assertUnchanged(to, backup);
     mutated = true;
-    await driver.restore(to, sourceBundle);
-    const verification = await driver.verify(to, sourceBundle);
+    await driver.restore(to, sourceBundle, { stagingBackup: backup });
+    const verification = await driver.verify(to, sourceBundle, { stagingBackup: backup });
     check(
       verification.database && verification.auth && verification.storage,
       'Copy verification did not pass in full.',
@@ -256,9 +282,10 @@ async function execute({ source, credentials, confirmation, maintenance, directo
     const receipt = {
       ...plan,
       completedAt: new Date().toISOString(),
+      cost,
       verification,
-      sourceBundle: sourceBundle.directory,
-      stagingBackup: backup.directory,
+      sourceBundle: sourceBundle.encryptedDirectory || sourceBundle.directory,
+      stagingBackup: backup.encryptedDirectory || backup.directory,
       applicationAcceptance:
         'pending: sign-in, tenant isolation, MFA/decryption and private file access',
       legacyDeletionAllowed: false,
@@ -268,18 +295,23 @@ async function execute({ source, credentials, confirmation, maintenance, directo
       flag: 'wx',
       mode: 0o600,
     });
-    return { receiptFile, verification, stagingBackup: backup.directory, evidence };
+    return {
+      receiptFile,
+      verification,
+      stagingBackup: backup.encryptedDirectory || backup.directory,
+      evidence,
+    };
   } catch (error) {
     if (mutated && backup) {
       try {
         const { to } = route(source, credentials);
         await driver.verifyBundle(backup);
-        await driver.restore(to, backup);
-        const result = await driver.verify(to, backup);
+        await driver.restore(to, backup, { stagingBackup: backup });
+        const result = await driver.verify(to, backup, { stagingBackup: backup });
         check(result.database && result.auth && result.storage, 'Incomplete staging recovery.');
       } catch {
         throw new CopyError(
-          `Copy failed and staging recovery requires manual review. Keep staging offline. Private backup: ${backup.directory}`,
+          `Copy failed and staging recovery requires manual review. Keep staging offline. Private backup: ${backup.encryptedDirectory || backup.directory}`,
         );
       }
       throw new CopyError(
@@ -288,6 +320,7 @@ async function execute({ source, credentials, confirmation, maintenance, directo
     }
     throw error;
   } finally {
+    driver.cleanupBundles?.();
     fs.closeSync(fd);
     fs.unlinkSync(lock);
   }
@@ -302,6 +335,7 @@ module.exports = {
   route,
   pgEnv,
   keyCompatibility,
+  configuredKeys,
   privateDirectory,
   loadCredentials,
   makePlan,

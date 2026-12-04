@@ -1,6 +1,6 @@
 {
-  "status": "deployment-profile-removed; hosted deletion pending verified copy and operator approval",
-  "databaseRetained": true,
+  "status": "retired; operator-confirmed deletion corroborated by endpoint and DNS checks",
+  "databaseRetained": false,
   "legacyDatabaseProjectRef": "annljgpicybzjtdsrqrt",
   "vercel": {
     "projectId": "prj_DBujHySky7Y00HCzQ3C0THhDqNwf",
@@ -13,5 +13,23 @@
       "environment": "preview",
       "domain": "church-os-backend-git-staging-pappycoders-projects.vercel.app"
     }
+  },
+  "retirementDecision": {
+    "approvedOn": "2026-12-04",
+    "importLegacy": false,
+    "preserveExistingLiveAndStagingData": true,
+    "deleteLegacyDatabaseAfterVerifiedBackup": true,
+    "hostedDeletionExecutor": "operator manually in provider dashboards",
+    "backupVerifiedOn": "2026-12-04",
+    "deletionReportedOn": "2026-12-04"
+  },
+  "verification": {
+    "checkedOn": "2026-12-04",
+    "legacySupabaseHostnamesResolve": false,
+    "legacyVercelAliases": "404 DEPLOYMENT_NOT_FOUND (production and staging aliases for both apps)",
+    "primaryProjectIdsAvailable": true,
+    "liveAndStagingDatabaseReadOnlyConnections": "successful",
+    "authenticatedLegacyInventory": "unavailable: Vercel HTTP 403; no Supabase management token",
+    "deletionConfirmation": "operator report with external endpoint/DNS corroboration"
   }
 }

@@ -9,7 +9,6 @@ const {
   CopyError,
   check,
   privateDirectory,
-  loadCredentials,
   makePlan,
   inspect,
   execute,
@@ -26,12 +25,15 @@ async function main(args = process.argv.slice(2)) {
       confirm: { type: 'string' },
       maintenance: { type: 'string' },
       directory: { type: 'string' },
+      'backup-key-file': { type: 'string' },
+      'cost-policy': { type: 'string' },
+      'vercel-env-config': { type: 'string' },
       help: { type: 'boolean' },
     },
   });
   if (values.help) {
     console.log(
-      'staging-copy <init|plan|inspect|copy> --source <legacy|live> [--credentials FILE] [--pg-bin DIR]\nDestination is always the pinned staging project; there is no --to or live restore command.\ncopy additionally needs --confirm "<plan confirmation>" --maintenance STAGING_WRITERS_AND_OUTBOUND_STOPPED.',
+      'staging-copy <init|plan|inspect|copy> --source live [--credentials FILE] [--pg-bin DIR]\nOptional: --vercel-env-config FILE --backup-key-file FILE --cost-policy FILE --directory DIR\nDestination is always the pinned staging project; there is no --to or live restore command.\ncopy additionally needs --confirm "<plan confirmation>" --maintenance STAGING_WRITERS_AND_OUTBOUND_STOPPED. Backups require persistent storage, a separate private encryption key and RAM scratch; the cost policy must confirm Free plans within seven days.',
     );
     return;
   }
@@ -44,6 +46,12 @@ async function main(args = process.argv.slice(2)) {
   const file = path.resolve(
     values.credentials || path.join(root, '.ops/staging-copy.credentials.json'),
   );
+  const keyFile = path.resolve(
+    values['backup-key-file'] || path.join(path.dirname(file), 'staging-copy.backup-key'),
+  );
+  const policyFile = path.resolve(
+    values['cost-policy'] || path.join(path.dirname(file), 'staging-copy.cost.json'),
+  );
   if (command === 'init') {
     check(
       !values.source && !values.confirm && !values.maintenance,
@@ -51,7 +59,7 @@ async function main(args = process.argv.slice(2)) {
     );
     privateDirectory(path.dirname(file));
     const config = {};
-    for (const role of Object.keys(PROJECTS)) {
+    for (const role of ['live', 'staging']) {
       config[role] = {
         DATABASE_URL: '',
         SUPABASE_URL: `https://${PROJECTS[role]}.supabase.co`,
@@ -63,19 +71,58 @@ async function main(args = process.argv.slice(2)) {
         config[role][key + '_PREVIOUS_KEYS'] = '';
       }
     }
-    fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    if (!fs.existsSync(file))
+      fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    privateDirectory(path.dirname(keyFile));
+    if (!fs.existsSync(keyFile))
+      fs.writeFileSync(keyFile, require('node:crypto').randomBytes(32).toString('hex') + '\n', {
+        flag: 'wx',
+        mode: 0o600,
+      });
+    privateDirectory(path.dirname(policyFile));
+    if (!fs.existsSync(policyFile))
+      fs.writeFileSync(
+        policyFile,
+        JSON.stringify(
+          {
+            version: 1,
+            runner: 'local',
+            backups: 'encrypted-local',
+            checkedAt: null,
+            maxEstimatedTransferBytes: 256 * 1024 * 1024,
+            projects: Object.fromEntries(
+              ['live', 'staging'].map((role) => [role, { ref: PROJECTS[role], plan: '' }]),
+            ),
+          },
+          null,
+          2,
+        ) + '\n',
+        { flag: 'wx', mode: 0o600 },
+      );
     console.log(
-      'Created private copy credentials template. Fill it locally; never paste credentials into chat or commit it.',
+      'Prepared private credentials, backup key and unverified local cost-policy files; existing files were preserved. Confirm Free plans before copying. Never share or commit these files.',
     );
     return;
   }
-  const credentials = loadCredentials(file),
+  check(
+    values.source === 'live',
+    'Legacy is retired. Use --source live; staging is the only destination.',
+  );
+  const credentials = require('./ops/staging-copy-config.cjs').loadCopyConfig(
+      file,
+      path.resolve(values['vercel-env-config'] || path.join(root, '.env.vercel.json')),
+    ),
     plan = makePlan(values.source, credentials);
   if (command === 'plan') {
     console.log(JSON.stringify({ ...plan, networkAccess: false, databaseWrites: false }, null, 2));
     return;
   }
-  const driver = createDriver({ bin: values['pg-bin'] || '' });
+  const driver = createDriver({
+    bin: values['pg-bin'] || credentials.POSTGRES_BIN || '',
+    ...(command === 'copy'
+      ? { vault: require('./ops/staging-copy-vault.cjs').createVault(keyFile) }
+      : {}),
+  });
   if (command === 'inspect') {
     const info = await inspect(values.source, credentials, driver);
     console.log(
@@ -106,6 +153,7 @@ async function main(args = process.argv.slice(2)) {
     maintenance: values.maintenance,
     directory: values.directory || path.join(root, '.ops/staging-copies'),
     driver,
+    costPolicy: loadCredentials(policyFile),
   });
   console.log(
     JSON.stringify(
