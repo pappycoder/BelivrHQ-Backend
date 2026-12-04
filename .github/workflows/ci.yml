@@ -327,3 +327,30 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-backend.cjs promote
+
+
+  staging-pr:
+    name: Open staging-to-main PR
+    runs-on: ubuntu-latest
+    needs: promote
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: backend-staging-main-pr
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Create or reuse main PR from accepted staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/staging-main-pr.cjs
