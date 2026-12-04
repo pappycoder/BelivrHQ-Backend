@@ -4,36 +4,38 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
-const { Readable } = require('node:stream');
+const { Readable, Transform } = require('node:stream');
+const { PROJECTS, KEY_NAMES, CopyError, check, digest, pgEnv } = require('./staging-copy.cjs');
 const {
-  PROJECTS,
-  KEY_NAMES,
-  CopyError,
-  check,
-  digest,
-  pgEnv,
-  privateDirectory,
-} = require('./staging-copy.cjs');
+  AUTH_PERSISTENT,
+  AUTH_EPHEMERAL,
+  reviewAuthTables,
+  EVENTS_SQL,
+  PRESERVE_SCHEMA,
+  publicEvents,
+  validateEvents,
+  preserveBefore,
+  preserveAfter,
+  skipProtectedFunction,
+} = require('./staging-copy-guards.cjs');
 const q = (value) => '"' + value.replaceAll('"', '""') + '"';
 const literal = (value) =>
   value == null ? 'NULL' : "'" + String(value).replaceAll("'", "''") + "'";
-const EPHEMERAL = new Set([
-  'sessions',
-  'refresh_tokens',
-  'flow_state',
-  'one_time_tokens',
-  'mfa_challenges',
-  'mfa_amr_claims',
-  'saml_relay_states',
-  'oauth_authorizations',
-]);
-const preservedAuth = (name) => name !== 'schema_migrations' && !EPHEMERAL.has(name);
+const EPHEMERAL = AUTH_EPHEMERAL;
+const preservedAuth = (name) => AUTH_PERSISTENT.has(name);
 async function hashFile(file) {
   const h = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) h.update(chunk);
   return h.digest('hex');
 }
-function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync } = {}) {
+function createDriver({
+  bin = '',
+  transport = fetch,
+  connect,
+  runner = spawnSync,
+  vault,
+  statfs = fs.statfsSync,
+} = {}) {
   const executable = (name) => (bin ? path.join(bin, name) : name);
   function command(name, args, target, write = false) {
     check(
@@ -101,7 +103,7 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       if (client) await client.end().catch(() => {});
     }
   }
-  async function inventory(client) {
+  async function inventory(client, values) {
     await client.query("SET LOCAL TimeZone='UTC'");
     const major = Math.floor(
       Number((await client.query('SHOW server_version_num')).rows[0].server_version_num) / 10000,
@@ -109,6 +111,18 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
     check(
       (await client.query('SHOW transaction_read_only')).rows[0].transaction_read_only === 'on',
       'Source/inspection connection must be read-only.',
+    );
+    const currentUser = (await client.query('SELECT current_user AS name')).rows[0].name;
+    const eventTriggers = (await client.query(EVENTS_SQL)).rows;
+    validateEvents(eventTriggers, currentUser);
+    check(
+      !(
+        await client.query(
+          'SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1) AS present',
+          [PRESERVE_SCHEMA],
+        )
+      ).rows[0].present,
+      'Reserved preservation schema already exists; manual recovery review required.',
     );
     const outbound = (
       await client.query(
@@ -136,23 +150,47 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       tables.filter((t) => t.schema === 'auth').every((t) => /^[a-z_][a-z0-9_]*$/.test(t.name)),
       'Custom Auth table names require manual restore review.',
     );
+    const encryptedRows = {};
+    for (const [purpose, table] of Object.entries({
+      INTEGRATIONS_ENCRYPTION_KEY: 'integration_accounts',
+      TWO_FACTOR_ENCRYPTION_KEY: 'profile_authenticators',
+      PASTORAL_ENCRYPTION_KEY: 'pastoral_notes',
+    })) {
+      // Every row in these encrypted-record tables requires its existing key.
+      encryptedRows[purpose] = tables.some((t) => t.schema === 'public' && t.name === table)
+        ? Number(
+            (await client.query(`SELECT count(*)::text AS count FROM public.${q(table)}`)).rows[0]
+              .count,
+          )
+        : 0;
+    }
+    const encryptionVerified = await require('./staging-copy-crypto.cjs').verifyCiphertexts(
+      client,
+      encryptedRows,
+      values,
+    );
+    const globalDefaults = (
+      await client.query(
+        'SELECT count(*)::text AS count FROM pg_default_acl WHERE defaclnamespace=0 AND defaclrole=(SELECT oid FROM pg_roles WHERE rolname=current_user)',
+      )
+    ).rows[0].count;
+    check(
+      Number(globalDefaults) === 0,
+      'Global default privileges require separate restore review to prevent unintended grants.',
+    );
     const counts = [];
     for (const table of tables) {
-      const count = (
-        await client.query(
-          `SELECT count(*)::text AS count FROM ${q(table.schema)}.${q(table.name)}`,
-        )
-      ).rows[0].count;
       let normalized = 'to_jsonb(t)::text';
       for (const ref of Object.values(PROJECTS))
         normalized = `replace(${normalized},${literal('https://' + ref + '.supabase.co/storage/v1/object/')},'__COPY_STORAGE_ORIGIN__/')`;
-      const hash = (
+      const row = (
         await client.query(
-          `SELECT encode(sha256(convert_to(COALESCE(string_agg(h,'' ORDER BY h),''),'UTF8')),'hex') AS hash FROM (SELECT encode(sha256(convert_to(${normalized},'UTF8')),'hex') h FROM ${q(table.schema)}.${q(table.name)} t) rows`,
+          `SELECT count(*)::text AS count,encode(sha256(convert_to(COALESCE(string_agg(h,'' ORDER BY h),''),'UTF8')),'hex') AS hash FROM (SELECT encode(sha256(convert_to(${normalized},'UTF8')),'hex') h FROM ${q(table.schema)}.${q(table.name)} t) rows`,
         )
-      ).rows[0].hash;
-      counts.push({ ...table, count, hash });
+      ).rows[0];
+      counts.push({ ...table, count: row.count, hash: row.hash });
     }
+    reviewAuthTables(counts);
     const columns = (
       await client.query(
         "SELECT table_schema,table_name,column_name,ordinal_position,data_type,udt_name,is_nullable,column_default FROM information_schema.columns WHERE table_schema IN ('auth','storage') ORDER BY table_schema,table_name,ordinal_position",
@@ -165,12 +203,12 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
     ).rows;
     const unsafe = (
       await client.query(
-        "SELECT (SELECT count(*) FROM pg_foreign_server)+(SELECT count(*) FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE e.evtenabled NOT IN ('D','O') OR n.nspname='public')+(SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','auth','storage') AND t.tgenabled IN ('R','A'))+(SELECT count(*) FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE n.nspname='public') AS count",
+        "SELECT (SELECT count(*) FROM pg_foreign_server)+(SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','auth','storage') AND t.tgenabled IN ('R','A'))+(SELECT count(*) FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE n.nspname='public') AS count",
       )
     ).rows[0].count;
     check(
       Number(unsafe) === 0,
-      'Foreign servers, replica/always triggers, public-owned event functions or extensions require a reviewed provider restore.',
+      'Foreign servers, replica/always table triggers or public-owned extensions require a reviewed provider restore.',
     );
     const external = (
       await client.query(
@@ -220,7 +258,19 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
         "SELECT table_schema,table_name,column_name,data_type FROM information_schema.columns WHERE table_schema IN ('public','auth') AND data_type IN ('text','character varying','json','jsonb') ORDER BY 1,2,3",
       )
     ).rows;
-    return { major, databaseBytes, counts, columns, policies, buckets, objects, textColumns };
+    return {
+      major,
+      databaseBytes,
+      counts,
+      columns,
+      policies,
+      buckets,
+      objects,
+      textColumns,
+      eventTriggers,
+      encryptedRows,
+      encryptionVerified,
+    };
   }
   function tools(major) {
     for (const name of ['pg_dump', 'pg_restore', 'psql']) {
@@ -237,14 +287,13 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
   }
   async function inspect(target) {
     const info = await db(target, async (client) => {
-      const info = await inventory(client);
+      const info = await inventory(client, target.values);
       if (target.role === 'staging') {
-        const permission = (
-          await client.query(
-            "SELECT has_parameter_privilege(current_user,'session_replication_role','SET') AS allowed",
-          )
-        ).rows[0].allowed;
-        check(permission, 'Staging role cannot perform the required atomic restore.');
+        // Managed Supabase roles can set this through supautils even when the
+        // standard has_parameter_privilege catalog reports false. Probe it inside
+        // this read-only transaction and restore it immediately.
+        await client.query('SET LOCAL session_replication_role=replica');
+        await client.query('SET LOCAL session_replication_role=origin');
       }
       return info;
     });
@@ -252,6 +301,10 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
     return info;
   }
   async function compatible(a, b) {
+    check(
+      publicEvents(a.eventTriggers).length === publicEvents(b.eventTriggers).length,
+      'Source/staging public event-trigger configuration differs; review before copying.',
+    );
     check(a.major === b.major, 'Source and staging PostgreSQL majors differ.');
     check(
       digest(JSON.stringify(a.columns)) === digest(JSON.stringify(b.columns)),
@@ -294,9 +347,10 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
     '/' +
     object.name.split('/').map(encodeURIComponent).join('/');
   async function snapshot(target, root) {
-    const directory = privateDirectory(path.join(root, `${target.role}-${crypto.randomUUID()}`));
+    check(vault, 'Configure encrypted local backups before copying.');
+    const directory = vault.workspace();
     const info = await db(target, async (client) => {
-      const info = await inventory(client);
+      const info = await inventory(client, target.values);
       tools(info.major);
       const snapshot = (await client.query('SELECT pg_export_snapshot() AS id')).rows[0].id;
       check(/^[0-9A-Fa-f-]+$/.test(snapshot), 'Invalid snapshot identity.');
@@ -324,9 +378,27 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       const object = info.objects[index],
         file = `object-${index}.bin`,
         dest = path.join(directory, file);
+      const expectedSize = Number(object.metadata?.size);
+      check(
+        object.metadata?.size != null && Number.isSafeInteger(expectedSize) && expectedSize >= 0,
+        'Unknown object size; no file was downloaded.',
+      );
       const response = await request(target, 'GET', objectPath(object));
+      let received = 0;
+      const bound = new Transform({
+        transform(chunk, encoding, callback) {
+          received += chunk.length;
+          callback(
+            received > expectedSize
+              ? new CopyError('Object size exceeded its verified inventory; export stopped.')
+              : null,
+            chunk,
+          );
+        },
+      });
       await pipeline(
         Readable.fromWeb(response.body),
+        bound,
         fs.createWriteStream(dest, { flags: 'wx', mode: 0o600 }),
       );
       const size = fs.statSync(dest).size;
@@ -350,7 +422,7 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       mode: 0o600,
     });
     const manifest = {
-      version: 1,
+      version: 2,
       role: target.role,
       project: target.ref,
       createdAt: new Date().toISOString(),
@@ -363,15 +435,20 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       flag: 'wx',
       mode: 0o600,
     });
-    return { directory, manifest };
+    return vault.seal({ directory, manifest }, root);
   }
   async function verifyBundle(bundle) {
+    check(vault, 'Encrypted backup verification is required.');
+    await vault.verify(bundle);
     const { directory, manifest: m } = bundle;
     check(
       fs.lstatSync(directory).isDirectory() && !fs.lstatSync(directory).isSymbolicLink(),
       'Invalid snapshot directory.',
     );
-    check(m.version === 1 && PROJECTS[m.role] === m.project, 'Unrecognized snapshot provenance.');
+    check(
+      m.version === 2 && Array.isArray(m.info.eventTriggers) && PROJECTS[m.role] === m.project,
+      'Unrecognized snapshot provenance.',
+    );
     for (const [name, hash] of [
       ['database.dump', m.dumpSha256],
       ['encryption-keys.json', m.keysSha256],
@@ -397,12 +474,15 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       'Staging changed after backup; stop writers and retry.',
     );
   }
-  function restoreSql(target, bundle, publicSql, authSql) {
+  function restoreSql(target, bundle, publicSql, authSql, stagingInfo) {
     const info = bundle.manifest.info,
       auth = info.counts.filter((t) => t.schema === 'auth' && t.name !== 'schema_migrations');
     check(auth.length > 0, 'No Auth tables in snapshot.');
+    const events = stagingInfo.eventTriggers;
     let sql =
-      "SET LOCAL lock_timeout='10s';\nSET LOCAL session_replication_role=replica;\nDROP SCHEMA public CASCADE;\n";
+      "SET LOCAL lock_timeout='10s';\nSET LOCAL session_replication_role=replica;\n" +
+      preserveBefore(events) +
+      'DROP SCHEMA public CASCADE;\n';
     sql += `TRUNCATE ${auth.map((t) => 'auth.' + q(t.name)).join(',')} RESTART IDENTITY RESTRICT;\n`;
     sql += fs.readFileSync(authSql, 'utf8') + '\n' + fs.readFileSync(publicSql, 'utf8') + '\n';
     if (info.counts.some((t) => t.schema === 'public' && t.name === 'verified_mfa_sessions'))
@@ -437,16 +517,28 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       check(/^[0-9]+$/.test(expected), 'Invalid snapshot row count.');
       sql += `DO $copy$ BEGIN IF (SELECT count(*) FROM ${q(table.schema)}.${q(table.name)}) <> ${expected} THEN RAISE EXCEPTION 'Copy row-count verification failed'; END IF; END $copy$;\n`;
     }
-    sql += 'SET LOCAL session_replication_role=origin;\n';
+    sql += preserveAfter(events) + 'SET LOCAL session_replication_role=origin;\n';
     return sql;
   }
-  async function restore(target, bundle) {
+  async function restore(target, bundle, { stagingBackup } = {}) {
     check(
       target.role === 'staging' && target.ref === PROJECTS.staging,
       'Only staging may be restored.',
     );
+    check(
+      stagingBackup?.manifest?.project === PROJECTS.staging &&
+        stagingBackup.manifest.role === 'staging',
+      'A verified staging recovery baseline is required.',
+    );
     await verifyBundle(bundle);
-    const existingBuckets = new Set((await inspect(target)).buckets.map((b) => b.id));
+    await verifyBundle(stagingBackup);
+    const stagingInfo = stagingBackup.manifest.info;
+    const current = await inspect(target);
+    check(
+      JSON.stringify(current.eventTriggers) === JSON.stringify(stagingInfo.eventTriggers),
+      'Staging event-trigger protection changed since backup.',
+    );
+    const existingBuckets = new Set(current.buckets.map((b) => b.id));
     for (const bucket of bundle.manifest.info.buckets) {
       const existing = existingBuckets.has(bucket.id);
       const opts = JSON.stringify({
@@ -489,6 +581,7 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       .split('\n')
       .filter((line) => {
         if (line.startsWith(';')) return true;
+        if (skipProtectedFunction(line, stagingInfo.eventTriggers)) return false;
         const parts = line
           .slice(line.indexOf(';') + 1)
           .trim()
@@ -541,7 +634,7 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       target,
     );
     for (const file of [pub, auth]) fs.chmodSync(file, 0o600);
-    fs.writeFileSync(script, restoreSql(target, bundle, pub, auth), { mode: 0o600 });
+    fs.writeFileSync(script, restoreSql(target, bundle, pub, auth, stagingInfo), { mode: 0o600 });
     command(
       'psql',
       [
@@ -556,8 +649,14 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       target,
       true,
     );
-    const after = await inspect(target),
-      wanted = new Set(bundle.manifest.files.map((f) => f.object.bucket_id + '\0' + f.object.name));
+    const after = await inspect(target);
+    check(
+      JSON.stringify(after.eventTriggers) === JSON.stringify(stagingInfo.eventTriggers),
+      'Staging event-trigger protection was not preserved.',
+    );
+    const wanted = new Set(
+      bundle.manifest.files.map((f) => f.object.bucket_id + '\0' + f.object.name),
+    );
     for (const object of after.objects)
       if (!wanted.has(object.bucket_id + '\0' + object.name))
         await request(
@@ -571,9 +670,15 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       if (!bundle.manifest.info.buckets.some((b) => b.id === bucket.id))
         await request(target, 'DELETE', '/storage/v1/bucket/' + encodeURIComponent(bucket.id));
   }
-  async function verify(target, bundle) {
+  async function verify(target, bundle, { stagingBackup } = {}) {
     const info = await inspect(target),
       expected = bundle.manifest.info;
+    check(
+      stagingBackup?.manifest?.project === PROJECTS.staging &&
+        JSON.stringify(info.eventTriggers) ===
+          JSON.stringify(stagingBackup.manifest.info.eventTriggers),
+      'Staging event-trigger verification failed.',
+    );
     let database = true,
       auth = true,
       storage = true;
@@ -613,6 +718,7 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
       let size = 0;
       for await (const chunk of Readable.fromWeb(response.body)) {
         size += chunk.length;
+        check(size <= file.size, 'Storage verification response exceeded the backed-up size.');
         hash.update(chunk);
       }
       if (size !== file.size || hash.digest('hex') !== file.sha256) storage = false;
@@ -620,17 +726,31 @@ function createDriver({ bin = '', transport = fetch, connect, runner = spawnSync
     return { database, auth, storage };
   }
   function checkSpace(root, a, b) {
-    const stat = fs.statfsSync(root);
+    const stat = statfs(root);
+    check(
+      stat.type !== 0x01021994 && stat.type !== 0x858458f6,
+      'Backups must be on persistent local storage, not tmpfs/ramfs.',
+    );
     const needed =
       6 * (a.databaseBytes + b.databaseBytes) +
       [...a.objects, ...b.objects].reduce((n, o) => n + Number(o.metadata?.size || 0), 0) +
       512 * 1024 * 1024;
+    const scratch = statfs(require('node:os').tmpdir());
+    check(
+      [0x01021994, 0x858458f6].includes(scratch.type),
+      'Private plaintext scratch must be RAM-backed; configure TMPDIR before copying.',
+    );
+    check(
+      scratch.bavail * scratch.bsize > needed,
+      'Insufficient private scratch capacity for authenticated backup preparation.',
+    );
     check(
       Number.isFinite(needed) && stat.bavail * stat.bsize > needed,
       'Insufficient free space for complete snapshots and staging recovery.',
     );
   }
   return {
+    cleanupBundles: () => vault?.cleanup(),
     inspect,
     compatible,
     checkSpace,
