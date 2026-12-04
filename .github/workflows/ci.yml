@@ -39,6 +39,7 @@ jobs:
       - run: npm run release:test
       - run: npm run readiness:smoke:check
       - run: npm run ops:test
+      - run: npm run db:staging:test
       - run: npm run build
 
   test:
@@ -220,7 +221,7 @@ jobs:
       contents: read
       actions: read
     environment:
-      name: ${{ matrix.profile == 'legacy' && (github.ref_name == 'main' && 'legacy-production' || 'legacy-staging') || (github.ref_name == 'main' && 'production' || 'staging') }}
+      name: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     concurrency:
       group: backend-release-${{ matrix.profile }}-${{ github.ref }}
       cancel-in-progress: false
@@ -302,7 +303,7 @@ jobs:
       contents: read
       actions: read
     environment:
-      name: ${{ matrix.profile == 'legacy' && (github.ref_name == 'main' && 'legacy-production' || 'legacy-staging') || (github.ref_name == 'main' && 'production' || 'staging') }}
+      name: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     concurrency:
       group: backend-promotion-${{ matrix.profile }}-${{ github.ref }}
       cancel-in-progress: false

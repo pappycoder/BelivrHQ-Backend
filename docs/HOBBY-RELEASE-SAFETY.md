@@ -85,3 +85,5 @@ a successful hosted staging release is still needed to exercise real credentials
 References: [Vercel rollback](https://vercel.com/docs/cli/rollback),
 [alias identity API](https://vercel.com/docs/rest-api/aliases/get-an-alias),
 [GitHub workflow runs](https://docs.github.com/en/rest/actions/workflow-runs).
+
+Legacy deployment profiles are now removed; the non-executable inventory and staged retirement process are in [STAGING-DATA-COPY.md](STAGING-DATA-COPY.md). The legacy Supabase project is retained.

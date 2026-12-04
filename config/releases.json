@@ -10,17 +10,5 @@
       "environment": "preview",
       "domain": "staging-api.belivrhq.com"
     }
-  },
-  "legacy": {
-    "projectId": "prj_DBujHySky7Y00HCzQ3C0THhDqNwf",
-    "orgId": "team_imhjLSoiFNBfDv6KzFECQ2kh",
-    "main": {
-      "environment": "production",
-      "domain": "church-os-backend-gamma.vercel.app"
-    },
-    "staging": {
-      "environment": "preview",
-      "domain": "church-os-backend-git-staging-pappycoders-projects.vercel.app"
-    }
   }
 }
