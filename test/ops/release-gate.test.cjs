@@ -311,16 +311,17 @@ test('refuses crossing a reviewed project/team boundary or unknown profile', () 
   ])
     assert.throws(() => settings({ ...env, ...override }));
 });
-test('legacy configuration targets the legacy project independently', () => {
-  const profile = require('../../config/releases.json').legacy;
-  const actual = settings({
-    ...env,
-    RELEASE_PROFILE: 'legacy',
-    VERCEL_PROJECT_ID: profile.projectId,
-    VERCEL_ORG_ID: profile.orgId,
-  });
-  assert.equal(actual.domain, profile.main.domain);
-  assert.notEqual(actual.domain, settings(env).domain);
+test('retired legacy deployments cannot be selected even with their original credentials', () => {
+  const profile = require('../../config/legacy-app-retirement.json').vercel;
+  assert.equal(require('../../config/releases.json').legacy, undefined);
+  assert.throws(() =>
+    settings({
+      ...env,
+      RELEASE_PROFILE: 'legacy',
+      VERCEL_PROJECT_ID: profile.projectId,
+      VERCEL_ORG_ID: profile.orgId,
+    }),
+  );
 });
 
 test('candidate preparation never promotes and mismatched manifests are refused', async () => {
