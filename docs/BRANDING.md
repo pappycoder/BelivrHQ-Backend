@@ -34,3 +34,11 @@ Local production builds, TypeScript, unit checks and browser checks cover the se
 - Actual web/backend PDF header helpers rendered and were visually inspected.
 - Every selected master matches the supplied kit SHA-256 and file bytes.
 - Existing legacy-name audit findings: web 28, backend 7; no new findings were introduced. These historical audit findings are not reported as passing audits.
+
+### PR merge readiness
+
+The branding PR also restores CI readiness: patch glob/minimatch resolutions and the ExcelJS unzipper dependency while retaining the archiver stream API. Jest 30, compatible ts-jest/types and modern coverage/cache dependencies remove legacy vulnerable glob consumers. Npm and pnpm overrides/locks remain synchronized in policy. No security exception was added or widened.
+
+Receipt and invitation assertions now expect the selected wordmark asset and mint colour. Local validation passed 165 unit suites / 5,171 tests with coverage and 33 integration suites / 226 tests against a disposable loopback-only PostgreSQL database, which was stopped afterwards. A clean npm install, Prisma generation, TypeScript, the unchanged security gate and archive regression checks passed. Hosted CI still gates merging.
+
+The security test command includes buffered and streaming XLSX round trips plus absolute-ignore handling under brace-containing directories. Upstream references: [glob fix](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), [minimatch fix](https://github.com/advisories/GHSA-3924-r96c-gp9w).
