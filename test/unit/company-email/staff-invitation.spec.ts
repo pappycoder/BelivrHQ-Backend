@@ -49,8 +49,8 @@ describe('branded staff invitations', () => {
       },
       origin,
     );
-    expect(mail.html).toContain('#c8f169');
-    expect(mail.html).toContain('#123c35');
+    expect(mail.html).toContain('#53cbb2');
+    expect(mail.html).toContain('#06494a');
     expect(mail.html).toContain('&lt;Church&gt;');
     expect(mail.html).toContain(acceptUrl);
     expect(mail.text).toContain('password');

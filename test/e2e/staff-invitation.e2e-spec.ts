@@ -80,7 +80,7 @@ describe('staff invitation profile and outbox integrity', () => {
     expect(row.html).toContain(
       'https://church-os-web.vercel.app/accept-invitation#token_hash=fixture-token',
     );
-    expect(row.html).toContain('#c8f169');
+    expect(row.html).toContain('#53cbb2');
     expect(mail.sendEmail).toHaveBeenCalledTimes(1);
   });
   it('rolls the profile back if queuing the branded invitation fails', async () => {

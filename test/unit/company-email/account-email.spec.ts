@@ -137,9 +137,9 @@ describe('shared system email design', () => {
   it.each(samples)(
     'gives %s an opaque brand asset, usable fallback link, responsive details and plain text',
     (_name, content) => {
-      expect(content.html).toContain(`${webUrl}/brand/belivrhq-logo.png`);
+      expect(content.html).toContain(`${webUrl}/brand/belivrhq-wordmark-email.png`);
       expect(content.html).not.toContain('belivrhq-emblem.png');
-      expect(content.html).toContain('BelivrHQ<span');
+      expect(content.html).toContain('alt="BelivrHQ"');
       expect(content.html).toContain('bgcolor="#ffffff"');
       expect(content.html).toContain('max-width:480px');
       expect(content.html).toContain('prefers-color-scheme:dark');

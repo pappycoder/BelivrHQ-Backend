@@ -1,9 +1,9 @@
 import { join } from 'path';
 
 export const PDF_COLORS = {
-  navy: '#173D3E',
+  navy: '#06494A',
   blue: '#526F4A',
-  ink: '#183B40',
+  ink: '#06494A',
   muted: '#586D61',
   line: '#D3DED2',
   soft: '#F1F5E9',
@@ -27,7 +27,7 @@ export function drawPdfHeader(
   const { x, y } = doc;
   doc.save();
   doc.rect(0, 0, doc.page.width, 112).fill(PDF_COLORS.navy);
-  doc.rect(0, 112, doc.page.width, 4).fill('#D6ED97');
+  doc.rect(0, 112, doc.page.width, 4).fill('#53CBB2');
   if (branding) {
     let textX = 50;
     if (branding.logo) {
@@ -47,10 +47,10 @@ export function drawPdfHeader(
     doc
       .font('BelivrHQSans')
       .fontSize(8)
-      .fillColor('#D6ED97')
+      .fillColor('#53CBB2')
       .text('Powered by BelivrHQ', textX, 88, { lineBreak: false });
   } else {
-    doc.image(asset('belivrhq-lockup-light.png'), 40, 16, { fit: [145, 80] });
+    doc.image(asset('belivrhq-lockup-light.png'), 40, 36, { fit: [170, 40] });
   }
   doc
     .font('BelivrHQSans-Bold')
