@@ -7,5 +7,6 @@
   "test/unit/company-email/company-email.spec.ts": "Provider idempotency contract fixture.",
   "scripts/audit-brand.mjs": "Audit detector patterns.",
   "docs/REBRAND-2026-11-09.md": "Explicit retained infrastructure and rollout/rollback inventory.",
-  "test/ops/docker-storage.test.cjs": "Existing physical-volume compatibility fixtures."
+  "test/ops/docker-storage.test.cjs": "Existing physical-volume compatibility fixtures.",
+  "scripts/gen-brand.mjs": "Retained public/PDF asset aliases now use selected artwork."
 }

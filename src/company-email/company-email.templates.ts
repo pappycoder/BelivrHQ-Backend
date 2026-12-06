@@ -39,7 +39,7 @@ export function companyEmail(input: CompanyEmailInput, webUrl: string): CompanyE
     .href;
   const billingUrl = new URL('/subscription', origin.origin).href;
   const helpUrl = new URL('/help', origin.origin).href;
-  const logoUrl = new URL('/brand/belivrhq-logo.png', origin.origin).href;
+  const logoUrl = new URL('/brand/belivrhq-wordmark-email.png', origin.origin).href;
   const welcome = input.kind === 'welcome';
   const titles = {
     welcome: 'Welcome to BelivrHQ.',
@@ -172,7 +172,7 @@ function companyEmailFrame({
       const border = index === visibleRows.length - 1 ? '' : 'border-bottom:1px solid #e0e7e2;';
       return `<tr>
         <td class="detail-label" width="36%" style="padding:13px 18px;${border}color:#52665e;font-size:13px;line-height:1.5;vertical-align:top">${escape(label)}</td>
-        <td class="detail-value" style="padding:13px 18px;${border}color:#123c35;font-size:14px;line-height:1.5;font-weight:600;vertical-align:top;overflow-wrap:anywhere;word-break:break-word">${escape(value)}</td>
+        <td class="detail-value" style="padding:13px 18px;${border}color:#06494a;font-size:14px;line-height:1.5;font-weight:600;vertical-align:top;overflow-wrap:anywhere;word-break:break-word">${escape(value)}</td>
       </tr>`;
     })
     .join('');
@@ -210,51 +210,43 @@ function companyEmailFrame({
       .email-heading, .detail-value { color:#f4f6ef!important; }
       .email-copy, .detail-label { color:#c8d4cb!important; }
       .email-muted { color:#b0c2b5!important; }
-      .email-link { color:#c8f169!important; }
-      .email-tag { color:#c8f169!important; }
+      .email-link { color:#53cbb2!important; }
+      .email-tag { color:#53cbb2!important; }
       .detail-label, .detail-value { border-color:#3b5146!important; }
       .email-footer, .brand-pad { border-color:#3b5146!important; }
     }
   </style>
 </head>
-<body class="email-page" bgcolor="#f4f4ee" style="margin:0;padding:0;width:100%;background-color:#f4f4ee;color:#123c35;font-family:Arial,Helvetica,sans-serif;overflow-wrap:anywhere;word-break:break-word">
+<body class="email-page" bgcolor="#f4f4ee" style="margin:0;padding:0;width:100%;background-color:#f4f4ee;color:#06494a;font-family:Arial,Helvetica,sans-serif;overflow-wrap:anywhere;word-break:break-word">
   <div style="display:none!important;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all">${escape(preheader)}</div>
   <table role="presentation" class="email-page" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f4f4ee" style="width:100%;background-color:#f4f4ee">
     <tr><td class="outer-pad" align="center" style="padding:40px 16px">
       <!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0"><tr><td><![endif]-->
       <table role="presentation" class="email-card" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border-collapse:separate;border-spacing:0;background-color:#ffffff;border-collapse:separate;border-spacing:0;border:1px solid #e0e7e2;border-radius:16px">
         <tr><td class="brand-pad" style="padding:26px 36px;border-bottom:1px solid #e0e7e2">
-          <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-            <td width="68" valign="middle" style="width:68px;padding-right:14px">
-              <table role="presentation" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="background-color:#ffffff;border-collapse:separate;border-spacing:0;border:1px solid #e0e7e2;border-radius:12px"><tr>
-                <td width="64" height="64" bgcolor="#ffffff" style="width:64px;height:64px;background-color:#ffffff;border-radius:12px">
-                  <img src="${escape(logoUrl)}" width="64" height="64" alt="" style="display:block;width:64px;height:64px;border:0;border-radius:12px;background-color:#ffffff">
-                </td>
-              </tr></table>
-            </td>
-            <td valign="middle"><p class="email-heading" style="margin:0;font-size:27px;line-height:1.2;font-weight:700;letter-spacing:-1px;color:#123c35">BelivrHQ<span style="color:#6f8d39">.</span></p><p class="email-muted" style="margin:5px 0 0;font-size:12px;line-height:1.5;color:#66796d">Your church, connected.</p></td>
-          </tr></table>
+          <img src="${escape(logoUrl)}" width="200" height="46" alt="BelivrHQ" style="display:block;width:200px;max-width:100%;height:auto;border:0;border-radius:6px;background-color:#ffffff">
+          <p class="email-muted" style="margin:8px 0 0;font-size:12px;line-height:1.5;color:#66796d">Your church, connected.</p>
         </td></tr>
         <tr><td class="content-pad" style="padding:30px 36px 34px">
           <p class="email-tag" style="margin:0 0 12px;font-size:10px;line-height:1.6;letter-spacing:1.6px;font-weight:700;color:#537c36">${escape(headerTag)}</p>
-          <h1 class="email-title email-heading" style="margin:0 0 22px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:400;letter-spacing:-1px;color:#123c35">${escape(title)}</h1>
+          <h1 class="email-title email-heading" style="margin:0 0 22px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:400;letter-spacing:-1px;color:#06494a">${escape(title)}</h1>
           <p class="email-copy" style="margin:0 0 10px;font-size:16px;line-height:1.6;color:#314f42">${escape(greeting)}</p>
           <p class="email-copy" style="margin:0 0 22px;font-size:16px;line-height:1.6;color:#314f42">${escape(lead)}</p>
-          ${!verificationCode ? '' : `<table role="presentation" class="email-panel" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f3f7ee" style="width:100%;margin-bottom:14px;border-collapse:separate;border-spacing:0;background-color:#f3f7ee;border:1px solid #e0e7e2;border-radius:12px"><tr><td align="center" style="padding:22px 16px"><p class="email-muted" style="margin:0 0 10px;font-size:11px;letter-spacing:1px;color:#52665e">YOUR SIGN-IN CODE</p><p class="email-heading" dir="ltr" style="margin:0;font-family:Consolas,'Courier New',monospace;font-size:34px;font-weight:700;line-height:1.3;letter-spacing:7px;white-space:nowrap;color:#123c35">${escape(verificationCode)}</p></td></tr></table>`}
+          ${!verificationCode ? '' : `<table role="presentation" class="email-panel" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f3f7ee" style="width:100%;margin-bottom:14px;border-collapse:separate;border-spacing:0;background-color:#f3f7ee;border:1px solid #e0e7e2;border-radius:12px"><tr><td align="center" style="padding:22px 16px"><p class="email-muted" style="margin:0 0 10px;font-size:11px;letter-spacing:1px;color:#52665e">YOUR SIGN-IN CODE</p><p class="email-heading" dir="ltr" style="margin:0;font-family:Consolas,'Courier New',monospace;font-size:34px;font-weight:700;line-height:1.3;letter-spacing:7px;white-space:nowrap;color:#06494a">${escape(verificationCode)}</p></td></tr></table>`}
           <table role="presentation" class="email-panel" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f7f9f4" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid #e0e7e2;border-radius:12px;background-color:#f7f9f4">${details}</table>
-          <h2 class="email-heading" style="margin:24px 0 8px;font-size:15px;line-height:1.5;font-weight:700;color:#123c35">${escape(sectionHeading)}</h2>
+          <h2 class="email-heading" style="margin:24px 0 8px;font-size:15px;line-height:1.5;font-weight:700;color:#06494a">${escape(sectionHeading)}</h2>
           <p class="email-copy" style="margin:0 0 24px;font-size:14px;line-height:1.65;color:#52665e">${escape(next)}</p>
           <table role="presentation" class="action-table" cellspacing="0" cellpadding="0" style="border-collapse:separate;border-spacing:0"><tr>
-            <td class="action-cell" align="center" bgcolor="#123c35" style="background-color:#123c35;border:1px solid #123c35;border-radius:8px;mso-padding-alt:15px 24px">
-              <a class="action-link" href="${escape(actionUrl)}" style="display:inline-block;padding:15px 24px;border:1px solid #123c35;border-radius:8px;background-color:#123c35;color:#ffffff;font-size:14px;line-height:1.4;font-weight:700;text-decoration:none;mso-padding-alt:0">${escape(cta)} &rarr;</a>
+            <td class="action-cell" align="center" bgcolor="#06494a" style="background-color:#06494a;border:1px solid #06494a;border-radius:8px;mso-padding-alt:15px 24px">
+              <a class="action-link" href="${escape(actionUrl)}" style="display:inline-block;padding:15px 24px;border:1px solid #06494a;border-radius:8px;background-color:#06494a;color:#ffffff;font-size:14px;line-height:1.4;font-weight:700;text-decoration:none;mso-padding-alt:0">${escape(cta)} &rarr;</a>
             </td>
           </tr></table>
           <p class="email-muted" style="margin:14px 0 0;font-size:12px;line-height:1.6;color:#66796d">Button not opening? <a class="email-link" href="${escape(actionUrl)}" style="color:#12665a;text-decoration:underline">Use this link</a>.</p>
           ${!showBillingLink ? '' : `<p class="email-muted" style="margin:14px 0 0;font-size:13px;line-height:1.6;color:#66796d"><a class="email-link" href="${escape(billingUrl)}" style="color:#12665a">View Plan &amp; Billing</a> for your payment history and renewal details.</p>`}
-          <p class="email-copy" style="margin:26px 0 0;font-size:14px;line-height:1.6;color:#52665e">${escape(signoff)}<br><strong class="email-heading" style="color:#123c35">${escape(senderName)}</strong></p>
+          <p class="email-copy" style="margin:26px 0 0;font-size:14px;line-height:1.6;color:#52665e">${escape(signoff)}<br><strong class="email-heading" style="color:#06494a">${escape(senderName)}</strong></p>
         </td></tr>
         <tr><td class="content-pad email-panel email-footer" bgcolor="#f7f9f4" style="padding:22px 36px;border-radius:0 0 15px 15px;background-color:#f7f9f4;border-top:1px solid #e0e7e2">
-          <p class="email-heading" style="margin:0 0 8px;font-size:12px;line-height:1.6;font-weight:600;color:#123c35">A little more room for what matters.</p>
+          <p class="email-heading" style="margin:0 0 8px;font-size:12px;line-height:1.6;font-weight:600;color:#06494a">A little more room for what matters.</p>
           <p class="email-muted" style="margin:0;font-size:11px;line-height:1.7;color:#66796d">${escape(footerNote)} <a class="email-link" href="${escape(helpUrl)}" style="color:#12665a">Help Centre</a></p>
         </td></tr>
       </table>
@@ -299,7 +291,7 @@ export function invitationEmail(input: InvitationEmailInput, webUrl: string): Co
     actionUrl: accept.href,
     billingUrl: new URL('/subscription', origin).href,
     helpUrl: new URL('/help', origin).href,
-    logoUrl: new URL('/brand/belivrhq-logo.png', origin).href,
+    logoUrl: new URL('/brand/belivrhq-wordmark-email.png', origin).href,
     headerTag: 'YOU’RE INVITED',
     sectionHeading: 'Make yourself at home',
     showBillingLink: false,
@@ -313,7 +305,7 @@ function accountEmailLinks(webUrl: string) {
   return {
     billingUrl: new URL('/subscription', url.origin).href,
     helpUrl: new URL('/help', url.origin).href,
-    logoUrl: new URL('/brand/belivrhq-logo.png', url.origin).href,
+    logoUrl: new URL('/brand/belivrhq-wordmark-email.png', url.origin).href,
     showBillingLink: false,
   };
 }

@@ -1,0 +1,36 @@
+# Selected BelivrHQ identity
+
+The selected identity is **Shared Thread / Prayer + Church**, sourced from the supplied `BelivrHQ-Brand-Kit-Prayer-Church` folder. Each project owns a local copy of its selected masters and runtime files in `src/assets/brand`. `selection.json` records source paths and SHA-256 hashes.
+
+## Choices
+
+- Use the outlined **wordmark** in public/account headers, footers, the expanded admin identity, company emails and platform document headers.
+- Use the **structural B** in compact workspace navigation, collapsed admin navigation, browser favicons and install/app icons.
+- Use **full colour** (deep teal `#06494A`, mint `#53CBB2`) on light surfaces; use the **reversed** white-and-mint artwork on dark surfaces. Never approximate the wordmark with typed text or recolour the images with CSS filters.
+- The combined lockup is retained locally for placements that need a separate symbol and name. The normal UI wordmark already incorporates the symbol as its initial B.
+
+## Regeneration
+
+Run `npm run brand:generate` in this project. It reads the local `masters/` SVG files and creates PNG derivatives with Sharp. It does not require the original external kit folder or another checkout. The web command also rebuilds social images and the support handoff ZIP. Runtime images, favicons and PNG document headers are generated locally. ICO entries use RGBA PNG data for Next's decoder.
+
+The short reveal and poster are available under `public/brand/motion` in the web and admin projects. The complete delivery animation remains in the supplied kit. Fonts in the web app use its existing licensed local Inter, Inter Tight and Fraunces files; admin uses local Inter and Inter Tight with their licences. Document body fonts retain multilingual coverage; the brand wordmark itself is outlined artwork.
+
+## Integration
+
+Web `BrandLogo` follows the saved light/dark app theme by default. Its explicit reversed tone is for navigation tiles that stay dark in both themes. Workspace custom accent preferences remain available; they do not recolour the logo. Admin selects its wordmark/symbol according to the actual panel surface. Browser metadata supplies light and dark favicons.
+
+Backend PDF headers embed the local reversed wordmark. Company email headers use the selected full-colour wordmark on a stable white plate, with readable alt text when images are blocked. Their image URL is served by the web app. Existing church-owned export names and logos remain authoritative for church-branded documents.
+
+## Verification
+
+Local production builds, TypeScript, unit checks and browser checks cover the selected image paths, light/dark rendering, compact navigation, mobile widths and image loading. The full name audits retain existing findings in historical compatibility/evidence files; a comparison against the previous commits found no new legacy-name findings from this change. No remote support-widget configuration, account actions or deployment is performed by asset regeneration.
+
+### Recorded checks (6 December 2026)
+
+- Production builds and TypeScript checks passed for all three projects.
+- Web: 995 unit tests passed; 8 browser tests cover public/account/workspace layouts, mobile/desktop widths and saved light/dark themes.
+- Admin: 47 unit tests passed (8 existing skips); 2 browser tests verify mobile/desktop branding on light and dark surfaces.
+- Backend: 53 company-email tests and 12 report tests passed; all 9 email previews regenerated.
+- Actual web/backend PDF header helpers rendered and were visually inspected.
+- Every selected master matches the supplied kit SHA-256 and file bytes.
+- Existing legacy-name audit findings: web 28, backend 7; no new findings were introduced. These historical audit findings are not reported as passing audits.
