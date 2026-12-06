@@ -188,6 +188,11 @@ describe('AuthService', () => {
   // ─── REGISTER ──────────────────────────────────────────────────────
 
   describe('register', () => {
+    // Published web payload: independent of the API constant so version drift fails here.
+    const publishedWebAcceptance = {
+      termsAccepted: true,
+      acceptedTermsVersion: '2026-12-01',
+    } as const;
     const validDto: RegisterDto = {
       email: 'pastor@gracecommunity.com',
       password: 'SecureP@ss123',
@@ -262,19 +267,14 @@ describe('AuthService', () => {
 
         const result = await service.register({
           ...validDto,
-          ...(acceptsTerms
-            ? {
-                termsAccepted: true,
-                acceptedTermsVersion: REGISTRATION_LEGAL_VERSION,
-              }
-            : {}),
+          ...(acceptsTerms ? publishedWebAcceptance : {}),
         });
         const storedAcceptance = signUpMock.mock.calls[0][0].options.data.belivrhq_legal_acceptance;
         if (acceptsTerms) {
           expect(storedAcceptance).toMatchObject({
-            termsOfServiceVersion: REGISTRATION_LEGAL_VERSION,
-            websiteTermsVersion: REGISTRATION_LEGAL_VERSION,
-            privacyNoticeVersion: REGISTRATION_LEGAL_VERSION,
+            termsOfServiceVersion: publishedWebAcceptance.acceptedTermsVersion,
+            websiteTermsVersion: publishedWebAcceptance.acceptedTermsVersion,
+            privacyNoticeVersion: publishedWebAcceptance.acceptedTermsVersion,
             source: 'registration',
           });
           expect(Number.isNaN(Date.parse(storedAcceptance.acceptedAt))).toBe(false);
@@ -336,6 +336,7 @@ describe('AuthService', () => {
       { termsAccepted: true },
       { acceptedTermsVersion: REGISTRATION_LEGAL_VERSION },
       { termsAccepted: true, acceptedTermsVersion: 'outdated' },
+      { termsAccepted: true, acceptedTermsVersion: '2026-10-24' },
       { termsAccepted: null, acceptedTermsVersion: REGISTRATION_LEGAL_VERSION },
     ])(
       'rejects incomplete or stale declared legal acceptance before signup: %j',

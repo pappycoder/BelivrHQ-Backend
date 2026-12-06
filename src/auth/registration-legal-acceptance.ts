@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 /** Keep in step with the published web documents when introducing a new version. */
-export const REGISTRATION_LEGAL_VERSION = '2026-10-24';
+export const REGISTRATION_LEGAL_VERSION = '2026-12-01';
 
 export function registrationLegalAcceptance(input: {
   termsAccepted?: boolean;
