@@ -21,8 +21,8 @@ describe('BelivrHQ company email presentation', () => {
     (kind) => {
       const mail = companyEmail({ ...input, kind }, 'https://belivrhq.example');
       expect(mail.html).toContain('BelivrHQ');
-      expect(mail.html).toContain('#c8f169');
-      expect(mail.html).toContain('#123c35');
+      expect(mail.html).toContain('#53cbb2');
+      expect(mail.html).toContain('#06494a');
       expect(mail.html).toContain('Grace Church');
       expect(mail.html).toContain('https://belivrhq.example/');
       expect(mail.text).toContain('Essentials');

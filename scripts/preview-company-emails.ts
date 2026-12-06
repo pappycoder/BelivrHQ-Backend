@@ -9,7 +9,7 @@ import {
   signInCodeEmail,
   signupConfirmationEmail,
 } from '../src/company-email/company-email.templates';
-const webUrl = 'https://church-os-web.vercel.app';
+const webUrl = 'https://www.belivrhq.com';
 const directory = join(process.cwd(), 'docs', 'previews', 'company-emails');
 mkdirSync(directory, { recursive: true });
 for (const kind of ['welcome', 'activation', 'renewal', 'upgrade'] as CompanyEmailKind[]) {
@@ -36,9 +36,9 @@ const invitation = invitationEmail(
     firstName: 'Ada',
     inviterName: 'Grace Admin',
     roleLabel: 'Church Admin',
-    acceptUrl: 'https://church-os-web.vercel.app/accept-invitation#token_hash=preview-only',
+    acceptUrl: `${webUrl}/accept-invitation#token_hash=preview-only`,
   },
-  'https://church-os-web.vercel.app',
+  webUrl,
 );
 writeFileSync(join(directory, 'invitation.html'), invitation.html + '\n');
 console.log(`Email previews written to ${directory}`);

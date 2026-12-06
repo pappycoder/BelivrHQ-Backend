@@ -1,0 +1,41 @@
+{
+  "edition": "Shared Thread / Prayer + Church",
+  "source": "BelivrHQ-Brand-Kit-Prayer-Church",
+  "usage": {
+    "wordmark": "Public and account headers, footer, full admin identity, documents and company email.",
+    "symbol": "Compact workspace navigation, app icons and favicons.",
+    "reverse": "Dark surfaces; retain mint and use white artwork without filters."
+  },
+  "masters": [
+    {
+      "source": "01-logos/svg/belivrhq-symbol-full-color.svg",
+      "asset": "src/assets/brand/masters/symbol-full-color.svg",
+      "sha256": "799c61ab26491c2bb8b6016f4259c407c7cc21f4e399f34ac8b84aee8cad10b8"
+    },
+    {
+      "source": "01-logos/svg/belivrhq-symbol-reverse.svg",
+      "asset": "src/assets/brand/masters/symbol-reverse.svg",
+      "sha256": "2f1b36ba2ee9df7934ff9652ff7a84ff6c03b29256cd5f93e9ca54688ad19607"
+    },
+    {
+      "source": "01-logos/svg/belivrhq-wordmark-full-color.svg",
+      "asset": "src/assets/brand/masters/wordmark-full-color.svg",
+      "sha256": "3ba8110329b8b0732e81ed27e0bd47f47af2fded86be86e4384f205e46d2fd3c"
+    },
+    {
+      "source": "01-logos/svg/belivrhq-wordmark-reverse.svg",
+      "asset": "src/assets/brand/masters/wordmark-reverse.svg",
+      "sha256": "20302272a62868834c37642bd416230037ebb8ebad6b4c4e2fb13596cdc69a4e"
+    },
+    {
+      "source": "01-logos/svg/belivrhq-combined-full-color.svg",
+      "asset": "src/assets/brand/masters/combined-full-color.svg",
+      "sha256": "ec87e83ed83e3d58e77b99db1183644e0e831db0bf0710cc6b0c5ec305ad041b"
+    },
+    {
+      "source": "01-logos/svg/belivrhq-combined-reverse.svg",
+      "asset": "src/assets/brand/masters/combined-reverse.svg",
+      "sha256": "f4e4d644224bffd9455b761de580ed39637aa1cfb5cfb07e9cd44e1e3df98ddb"
+    }
+  ]
+}

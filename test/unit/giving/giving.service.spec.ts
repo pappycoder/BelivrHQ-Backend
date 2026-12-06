@@ -1811,7 +1811,7 @@ describe('GivingService', () => {
     expect(receiptEmail).toHaveBeenCalledWith(
       'ada@example.org',
       'Your receipt from Grace Church',
-      expect.stringContaining('https://belivrhq.example/brand/belivrhq-logo.png'),
+      expect.stringContaining('https://belivrhq.example/brand/belivrhq-wordmark-email.png'),
       buffer,
       'receipt.pdf',
       mockChurchId,
