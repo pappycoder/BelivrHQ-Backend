@@ -38,6 +38,7 @@ jobs:
       - run: npm run typecheck:scripts
       - run: npm run release:test
       - run: npm run readiness:smoke:check
+      - run: npm run launch:test
       - run: npm run ops:test
       - run: npm run db:staging:test
       - run: npm run build

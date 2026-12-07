@@ -150,25 +150,14 @@ describe('NightlyJobsProcessor', () => {
     });
   });
 
-  describe('purgeExpiredNdprData', () => {
-    it('should detach FK refs and permanently delete inactive members + old audit logs', async () => {
-      model('member').findMany.mockResolvedValue([{ id: 'm-1' }, { id: 'm-2' }]);
-      model('member').deleteMany.mockResolvedValue({ count: 2 });
-      model('auditLog').deleteMany.mockResolvedValue({ count: 3 });
-
-      const job = makeJob();
-      const result = await processor.process(job);
-
-      expect(prisma.$transaction).toHaveBeenCalled();
-      expect(model('profile').updateMany).toHaveBeenCalledWith({
-        where: { member_id: { in: ['m-1', 'm-2'] } },
-        data: { member_id: null },
-      });
-      expect(model('member').deleteMany).toHaveBeenCalledWith({
-        where: { id: { in: ['m-1', 'm-2'] } },
-      });
-      expect(result.ndprRecordsPurged).toBe(5);
-    });
+  it('preserves inactive members, financial records and audit history during maintenance', async () => {
+    model('member').findMany.mockResolvedValue([{ id: 'inactive-member' }]);
+    const result = await processor.process(makeJob());
+    for (const name of ['member', 'transaction', 'auditLog', 'attendance', 'pastoralNote'])
+      expect(model(name).deleteMany).not.toHaveBeenCalled();
+    expect(model('profile').updateMany).not.toHaveBeenCalled();
+    expect(result.ndprRecordsPurged).toBe(0);
+    expect(syncService.cleanupExpiredChanges).toHaveBeenCalledWith(mockChurchId);
   });
 
   describe('processLifeEventGreetings', () => {

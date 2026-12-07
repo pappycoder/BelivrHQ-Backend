@@ -80,7 +80,11 @@
     "security:test": "node --test test/ops/audit-policy.test.cjs test/ops/spreadsheet-archive.test.cjs",
     "db:staging": "node scripts/staging-copy.cjs",
     "db:staging:test": "node --test test/ops/staging-copy.test.cjs",
-    "brand:generate": "node scripts/gen-brand.mjs"
+    "brand:generate": "node scripts/gen-brand.mjs",
+    "recovery:backup": "node scripts/recovery-backup.cjs",
+    "launch:alert": "node scripts/launch-alert.cjs",
+    "launch:capacity": "node scripts/launch-capacity.mjs",
+    "launch:test": "node --test test/ops/launch-alert.test.cjs test/load/config.test.mjs"
   },
   "prisma": {
     "seed": "ts-node --project tsconfig.seed.json prisma/seed.ts"
