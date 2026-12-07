@@ -1,0 +1,9 @@
+{
+  "environment": "staging",
+  "fixturePrefix": "BHQ-ACCEPTANCE-",
+  "recipient": "belivrhq@gmail.com",
+  "supportRecipient": "support@belivrhq.com",
+  "payments": "provider sandbox only",
+  "steps": ["registration_referral_and_consented_campaign", "confirmation_email_received_and_verified", "sandbox_checkout_server_verified", "interrupted_pending_duplicate_and_reload_recovery", "workspace_access", "first_member_or_import", "first_attendance_or_successful_giving", "staff_invitation_received_and_accepted", "recovery_email_received_and_one_use_reset", "attribution_admin_report_and_fixture_exclusion", "alert_received_and_recovery", "support_mailbox_delivery"],
+  "evidence": "Record sanitized result, timestamp and blocker for each step; no passwords, tokens or inbox content."
+}

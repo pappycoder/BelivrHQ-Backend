@@ -180,6 +180,30 @@ export class AuthService {
         return { church, profile, emailEvent };
       });
 
+      // Optional acquisition storage cannot roll back an otherwise valid account.
+      if (dto.referralSource || dto.attribution) {
+        try {
+          await this.prisma.churchAcquisition.upsert({
+            where: { church_id: result.church.id },
+            create: {
+              church_id: result.church.id,
+              referral_source: dto.referralSource,
+              referral_other: dto.referralSource === 'other' ? dto.referralOther : undefined,
+              campaign: dto.attribution
+                ? Object.fromEntries(
+                    Object.entries(dto.attribution).filter(
+                      ([k, v]) => k !== 'consent' && v !== undefined,
+                    ),
+                  )
+                : {},
+            },
+            update: {},
+          });
+        } catch {
+          this.logger.warn('Optional registration attribution could not be recorded');
+        }
+      }
+
       // Audit-log the registration
       await this.audit.log({
         userId,

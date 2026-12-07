@@ -24,8 +24,9 @@ const levels = (args.levels || '1,10,25,50,100,200')
 const seconds = positiveInteger(args.seconds || 60, 'seconds', 3600);
 const p95 = positiveInteger(args['p95-ms'] || 1000, 'p95-ms', 60000);
 const p99 = positiveInteger(args['p99-ms'] || 2000, 'p99-ms', 60000);
-if (!['mixed', 'lists', 'live-read'].includes(args.workload || 'mixed'))
-  throw new Error('workload must be mixed, lists or live-read');
+if (!['mixed', 'lists', 'live-read', 'staging-mixed'].includes(args.workload || 'mixed'))
+  throw new Error('Unknown workload');
+if (args.workload === 'staging-mixed' && target !== 'https://staging-api.belivrhq.com/api/v1') throw new Error('Staging writes require the pinned staging API.');
 const sessionsFile = resolve(args.sessions || `${here}/results/local.sessions.json`);
 const sessions = JSON.parse(await readFile(sessionsFile, 'utf8'));
 if (!Array.isArray(sessions) || !sessions.length) throw new Error('Missing test sessions');

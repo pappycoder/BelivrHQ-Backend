@@ -1,3 +1,4 @@
+import { AcquisitionModule } from './acquisition/acquisition.module';
 import { IntakeModule } from './intake/intake.module';
 import { BotProtectionModule } from './bot-protection/bot-protection.module';
 import { AssistantModule } from './assistant/assistant.module';
@@ -84,6 +85,7 @@ import { PermissionsModule } from './auth/permissions.module';
  */
 @Module({
   imports: [
+    AcquisitionModule,
     IntegrationsModule,
     // Configure ConfigModule for environment variable management.
     // - isGlobal: true → Makes ConfigService injectable in any module without

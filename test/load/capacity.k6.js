@@ -37,7 +37,7 @@ const finished = new Counter('capacity_request_finished');
 const p95 = positiveInteger(__ENV.P95_MS || 1000, 'P95_MS', 60000);
 const p99 = positiveInteger(__ENV.P99_MS || 2000, 'P99_MS', 60000);
 const paths =
-  __ENV.WORKLOAD === 'live-read'
+  ['live-read','staging-mixed'].includes(__ENV.WORKLOAD)
     ? LIVE_READ_PATHS
     : __ENV.WORKLOAD === 'lists'
       ? READ_PATHS.slice(0, 4)
@@ -104,7 +104,7 @@ function request(session, path, name) {
   } catch {
     body = null;
   }
-  const valid = response.status === 200 && validPayload(path, body, __ENV.WORKLOAD === 'live-read');
+  const valid = response.status === 200 && validPayload(path, body, ['live-read','staging-mixed'].includes(__ENV.WORKLOAD));
   const ok = check(response, { 'authorized successful data response': () => valid });
   if (name === 'preflight') return valid;
   elapsed.add(Date.now() - exec.scenario.startTime);
@@ -115,6 +115,21 @@ function request(session, path, name) {
   return valid;
 }
 
+const stagingWrites = __ENV.WORKLOAD === 'staging-mixed';
+if (stagingWrites && (target !== 'https://staging-api.belivrhq.com/api/v1' || sessions.some(s => s.environment !== 'staging' || !s.testFixture || !String(s.churchName).startsWith('BHQ-CAPACITY-') || !/^[a-f0-9-]{36}$/i.test(s.fixtureMemberId || '')))) throw new Error('Writes are restricted to explicit staging fixtures.');
+function fixtureWrite(session) {
+  const path = `/members/${session.fixtureMemberId}`;
+  started.add(1);
+  const response = http.patch(`${target}${path}`, JSON.stringify({notes:`BHQ-CAPACITY controlled rehearsal ${exec.vu.iterationInScenario}`}), {
+    headers:{Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'},
+    tags:{name:'fixture-member-update'},timeout:'10s',redirects:0,
+  });
+  finished.add(1);
+  let body; try {body=response.json();}catch{body=null;}
+  const ok=check(response,{'fixture update preserved identity':()=>response.status===200 && body?.success===true && body?.data?.id===session.fixtureMemberId});
+  elapsed.add(Date.now()-exec.scenario.startTime);errors.add(!ok);limited.add(response.status===429?1:0);serverErrors.add(response.status>=500?1:0);authErrors.add([401,403].includes(response.status)?1:0);
+}
+
 export function setup() {
   // A bad/expired test session must stop the run, rather than benchmark fast login failures.
   const sampleCount = Math.min(sessions.length, 10);
@@ -122,6 +137,11 @@ export function setup() {
     { length: sampleCount },
     (_, i) => sessions[Math.floor((i * sessions.length) / sampleCount)],
   );
+  if(stagingWrites) for(const session of sessions){
+    const response=http.get(`${target}/members/${session.fixtureMemberId}`,{headers:{Authorization:`Bearer ${session.token}`},redirects:0,timeout:'10s',tags:{name:'preflight'}});
+    const body=response.json();
+    if(response.status!==200||body?.success!==true||body?.data?.id!==session.fixtureMemberId||!String(body?.data?.firstName).startsWith('BHQ-CAPACITY-'))throw new Error('Staging write preflight requires server-confirmed test members.');
+  }
   for (const session of sample)
     for (const path of paths) {
       if (!request(session, path, 'preflight'))
@@ -134,7 +154,8 @@ export function setup() {
 export default function () {
   const session = sessions[(exec.vu.idInTest - 1) % sessions.length];
   const index = (exec.vu.idInTest + exec.vu.iterationInScenario) % paths.length;
-  request(session, paths[index], paths[index].split('?')[0]);
+  if(stagingWrites && exec.vu.iterationInScenario % 5 === 4) fixtureWrite(session);
+  else request(session, paths[index], paths[index].split('?')[0]);
   if (mode === 'users' && thinkSeconds) sleep(thinkSeconds);
 }
 
