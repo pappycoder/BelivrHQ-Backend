@@ -81,7 +81,8 @@ export class NightlyJobsProcessor extends WorkerHost {
     const recurringChargesDispatched = await this.dispatchRecurringCharges(churchId);
     await job.updateProgress(85);
 
-    const ndprDeleted = await this.purgeExpiredNdprData(churchId);
+    // Inactivity is not an erasure request. Retain business and audit history.
+    const ndprDeleted = 0;
     const syncQueuePurged = await this.syncService.cleanupExpiredChanges(churchId);
     await job.updateProgress(100);
 
@@ -143,136 +144,6 @@ export class NightlyJobsProcessor extends WorkerHost {
     }
 
     return dueCharges.length;
-  }
-
-  /**
-   * Purges data that has exceeded the NDPR (Nigeria Data Protection Regulation)
-   * retention period. Soft-deleted member records, orphaned personal data, and
-   * audit logs older than the configurable grace period are permanently deleted.
-   *
-   * NDPR requires that personal data not be kept longer than necessary. This
-   * function enforces a default retention period of 365 days (configurable via
-   * the NDPR_RETENTION_DAYS env var / church config) for soft-deleted records.
-   *
-   * @param churchId - Church ID to scope the purge
-   * @returns Number of records permanently deleted
-   */
-  private async purgeExpiredNdprData(churchId: string): Promise<number> {
-    const retentionDays = 365; // NDPR grace period: 1 year
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - retentionDays);
-
-    let totalDeleted = 0;
-
-    try {
-      // 1. Permanently delete inactive members past the retention period
-      // Members are soft-deleted by setting status to 'inactive'. After the
-      // NDPR grace period (365 days), their data is permanently purged.
-      const oldDeletedMembers = await this.prisma.member.findMany({
-        where: {
-          church_id: churchId,
-          status: 'inactive',
-          updated_at: { lte: cutoff },
-        },
-        select: { id: true },
-      });
-
-      if (oldDeletedMembers.length > 0) {
-        const memberIds = oldDeletedMembers.map((m) => m.id);
-
-        await this.prisma.$transaction(async (tx) => {
-          // Detach optional foreign-key references before deletion
-          await tx.profile.updateMany({
-            where: { member_id: { in: memberIds } },
-            data: { member_id: null },
-          });
-          await tx.assetLoan.updateMany({
-            where: { borrower_member_id: { in: memberIds } },
-            data: { borrower_member_id: null },
-          });
-          await tx.visitor.updateMany({
-            where: { converted_member_id: { in: memberIds } },
-            data: { converted_member_id: null },
-          });
-
-          // Delete related records first (foreign key constraints)
-          await tx.departmentMember.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.cellGroupMember.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.cellGroupAttendance.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.familyMember.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.sermonBookmark.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.pastoralNote.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.lifeEvent.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.riskScore.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.engagementScore.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.recurringGiving.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.eventRegistration.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.ticket.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.transaction.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-          await tx.attendance.deleteMany({
-            where: { member_id: { in: memberIds } },
-          });
-
-          // Finally delete the member records
-          const deleted = await tx.member.deleteMany({
-            where: { id: { in: memberIds } },
-          });
-          totalDeleted += deleted.count;
-
-          this.logger.log(
-            `NDPR purge: deleted ${deleted.count} member records (retention: ${retentionDays}d)`,
-          );
-        });
-      }
-
-      // 2. Delete audit logs older than 2 years (general retention policy)
-      const auditCutoff = new Date();
-      auditCutoff.setFullYear(auditCutoff.getFullYear() - 2);
-
-      const oldAuditLogs = await this.prisma.auditLog.deleteMany({
-        where: {
-          church_id: churchId,
-          created_at: { lte: auditCutoff },
-        },
-      });
-
-      if (oldAuditLogs.count > 0) {
-        totalDeleted += oldAuditLogs.count;
-        this.logger.log(
-          `NDPR purge: deleted ${oldAuditLogs.count} audit log records (retention: 2y)`,
-        );
-      }
-    } catch (err) {
-      this.logger.error(`NDPR purge failed for church ${churchId}: ${(err as Error).message}`);
-    }
-
-    return totalDeleted;
   }
 
   /**

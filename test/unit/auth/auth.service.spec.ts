@@ -203,6 +203,43 @@ describe('AuthService', () => {
       denomination: 'Pentecostal',
     };
 
+    it.each([false, true])(
+      'keeps registration successful when optional attribution storage fails=%s',
+      async (failure) => {
+        signUpMock.mockResolvedValue({
+          data: { user: { id: mockUserId, email: validDto.email }, session: null },
+          error: null,
+        });
+        prisma.$transaction.mockResolvedValue({
+          church: { id: mockChurchId, name: validDto.churchName },
+          profile: { id: mockProfileId },
+          emailEvent: 'registration/event',
+        });
+        const upsert = jest.fn();
+        if (failure) upsert.mockRejectedValue(new Error('analytics unavailable'));
+        else upsert.mockResolvedValue({});
+        model(prisma, 'churchAcquisition').upsert = upsert;
+        const result = await service.register({
+          ...validDto,
+          referralSource: 'other',
+          referralOther: 'Church conference',
+          attribution: { consent: true, source: 'google' },
+        });
+        expect(result.churchId).toBe(mockChurchId);
+        expect(companyEmails.dispatch).toHaveBeenCalledWith('registration/event');
+        expect(upsert).toHaveBeenCalledWith({
+          where: { church_id: mockChurchId },
+          create: {
+            church_id: mockChurchId,
+            referral_source: 'other',
+            referral_other: 'Church conference',
+            campaign: { source: 'google' },
+          },
+          update: {},
+        });
+      },
+    );
+
     it('does not create a new billable church for an obfuscated existing-user response', async () => {
       signUpMock.mockResolvedValue({
         data: { user: { id: mockUserId, email: validDto.email, identities: [] }, session: null },

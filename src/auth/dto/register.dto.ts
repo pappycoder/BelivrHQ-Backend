@@ -1,3 +1,5 @@
+import { Type } from 'class-transformer';
+import { ConsentedCampaignDto, REFERRAL_SOURCES } from '../../acquisition/acquisition.dto';
 import { Transform } from 'class-transformer';
 import { SubscriptionPlan, BillingCycle } from '@prisma/client';
 /**
@@ -12,7 +14,9 @@ import { SubscriptionPlan, BillingCycle } from '@prisma/client';
  */
 
 import {
+  ValidateNested,
   IsBoolean,
+  IsObject,
   IsEmail,
   IsEnum,
   IsIn,
@@ -25,6 +29,14 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RegisterDto {
+  @IsOptional() @IsIn(REFERRAL_SOURCES) referralSource?: string;
+  @IsOptional() @IsString() @MaxLength(160) referralOther?: string;
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ConsentedCampaignDto)
+  attribution?: ConsentedCampaignDto;
+
   @ApiPropertyOptional({
     description: 'Explicit agreement to the published website and service terms',
   })

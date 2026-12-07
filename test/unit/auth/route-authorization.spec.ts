@@ -6,6 +6,8 @@ import { join, relative } from 'node:path';
 // cannot be described as one static ALL-permissions requirement. New exceptions
 // must be reviewed here rather than silently bypassing the global guard.
 const exceptions: Record<string, string[]> = {
+  // Consent-gated aggregate observations only; cannot read business data or assert conversions.
+  'acquisition/acquisition.controller.ts': ['event'],
   // Every method verifies the signed, expiring, billing-only signup capability and tenant/profile ownership.
   'billing/registration-billing.controller.ts': ['status', 'quote', 'checkout', 'verify', 'close'],
   // Public links are token scoped. Private methods use kind-dependent register
@@ -97,6 +99,7 @@ const exceptions: Record<string, string[]> = {
   'integrations/payment-callbacks.controller.ts': ['receive'],
 };
 const publicRoutes = new Set([
+  'acquisition/acquisition.controller.ts:event',
   'billing/registration-billing.controller.ts:status',
   'billing/registration-billing.controller.ts:quote',
   'billing/registration-billing.controller.ts:checkout',

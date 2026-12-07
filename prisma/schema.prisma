@@ -170,6 +170,7 @@ enum SubmissionStatus {
 // ─── Models: Church and branch structure ───
 
 model Church {
+  acquisition ChurchAcquisition?
   id String @id @default(uuid())
 
   name         String
@@ -1866,4 +1867,25 @@ model WebhookDelivery {
   @@index([subscription_id, status])
   @@index([status, next_retry_at, id])
   @@map("webhook_deliveries")
+}
+
+// Platform-owned acquisition data; no tenant or anonymous client access.
+model ChurchAcquisition {
+  church_id String @id
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  referral_source String?
+  referral_other String?
+  campaign Json @default("{}")
+  created_at DateTime @default(now())
+  @@map("church_acquisition")
+}
+
+model AcquisitionDaily {
+  day DateTime @db.Date
+  event String
+  campaign_key String
+  campaign Json
+  count Int @default(0)
+  @@id([day, event, campaign_key])
+  @@map("acquisition_daily")
 }
