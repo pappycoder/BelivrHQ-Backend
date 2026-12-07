@@ -23,6 +23,16 @@ const literal = (value) =>
   value == null ? 'NULL' : "'" + String(value).replaceAll("'", "''") + "'";
 const EPHEMERAL = AUTH_EPHEMERAL;
 const preservedAuth = (name) => AUTH_PERSISTENT.has(name);
+function storageRewriteSql(col, oldOrigin, newOrigin) {
+  const name = q(col.column_name);
+  const cast = ['json', 'jsonb'].includes(col.data_type) ? `::${col.data_type}` : '';
+  const update = `UPDATE ${q(col.table_schema)}.${q(col.table_name)} SET ${name}=replace(${name}::text,${literal(oldOrigin)},${literal(newOrigin)})${cast} WHERE strpos(${name}::text,${literal(oldOrigin)})>0;`;
+  // Older authenticated manifests include generated Auth fields such as
+  // identities.email. Even a WHERE clause matching no rows cannot make an
+  // UPDATE of that field legal. Check the restored catalog before planning it.
+  const body = `BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=${literal(col.table_schema)} AND table_name=${literal(col.table_name)} AND column_name=${literal(col.column_name)} AND is_generated='NEVER') THEN EXECUTE ${literal(update)}; END IF; END;`;
+  return `DO ${literal(body)};\n`;
+}
 async function hashFile(file) {
   const h = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) h.update(chunk);
@@ -491,9 +501,7 @@ function createDriver({
       newOrigin = target.api + '/storage/v1/object/';
     for (const col of info.textColumns) {
       if (col.table_schema === 'auth' && !preservedAuth(col.table_name)) continue;
-      const name = q(col.column_name);
-      const cast = ['json', 'jsonb'].includes(col.data_type) ? `::${col.data_type}` : '';
-      sql += `UPDATE ${q(col.table_schema)}.${q(col.table_name)} SET ${name}=replace(${name}::text,${literal(oldOrigin)},${literal(newOrigin)})${cast} WHERE strpos(${name}::text,${literal(oldOrigin)})>0;\n`;
+      sql += storageRewriteSql(col, oldOrigin, newOrigin);
     }
     const storageNames = new Set(
       info.columns
@@ -765,4 +773,4 @@ function createDriver({
     command,
   };
 }
-module.exports = { createDriver, EPHEMERAL, preservedAuth, hashFile };
+module.exports = { createDriver, EPHEMERAL, preservedAuth, hashFile, storageRewriteSql };
