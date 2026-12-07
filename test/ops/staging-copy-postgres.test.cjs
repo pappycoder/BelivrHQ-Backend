@@ -78,7 +78,7 @@ test(
       for (const role of Object.keys(PROJECTS)) {
         const c = await client(role);
         await c.query(
-          `CREATE SCHEMA auth;CREATE TABLE auth.schema_migrations(version text PRIMARY KEY);INSERT INTO auth.schema_migrations VALUES ('provider-version');CREATE TABLE auth.users(id uuid PRIMARY KEY,encrypted_password text);CREATE TABLE auth.identities(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id),identity_data jsonb);CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id));CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users(id),name text,avatar_url text);CREATE TABLE public.verified_mfa_sessions(user_id uuid,session_id uuid);ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;CREATE POLICY owner_only ON public.profiles FOR SELECT USING (false);CREATE FUNCTION public.private_value() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';REVOKE ALL ON FUNCTION public.private_value() FROM PUBLIC;CREATE SCHEMA storage;CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text REFERENCES storage.buckets(id),name text,owner uuid,owner_id text,metadata jsonb,version text,UNIQUE(bucket_id,name));`,
+          `CREATE SCHEMA auth;CREATE TABLE auth.schema_migrations(version text PRIMARY KEY);INSERT INTO auth.schema_migrations VALUES ('provider-version');CREATE TABLE auth.users(id uuid PRIMARY KEY,encrypted_password text);CREATE TABLE auth.identities(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id),identity_data jsonb,email text GENERATED ALWAYS AS (identity_data->>'email') STORED);CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users(id));CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users(id),name text,avatar_url text);CREATE TABLE public.verified_mfa_sessions(user_id uuid,session_id uuid);ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;CREATE POLICY owner_only ON public.profiles FOR SELECT USING (false);CREATE FUNCTION public.private_value() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';REVOKE ALL ON FUNCTION public.private_value() FROM PUBLIC;CREATE SCHEMA storage;CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text REFERENCES storage.buckets(id),name text,owner uuid,owner_id text,metadata jsonb,version text,UNIQUE(bucket_id,name));`,
         );
         // Source bodies intentionally differ; the original staging function must win.
         await c.query(
@@ -89,7 +89,7 @@ test(
           body = Buffer.from(role + '-private-avatar');
         files[role].set('uploads/' + name, body);
         await c.query('INSERT INTO auth.users VALUES ($1,$2)', [uid, 'bcrypt-preserved-' + role]);
-        await c.query('INSERT INTO auth.identities VALUES ($1,$1,$2)', [
+        await c.query('INSERT INTO auth.identities(id,user_id,identity_data) VALUES ($1,$1,$2)', [
           uid,
           { email: role + '@test.invalid' },
         ]);
