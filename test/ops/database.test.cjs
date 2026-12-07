@@ -10,6 +10,7 @@ const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const core = require('../../scripts/ops/core.cjs');
 const backend = require('../../scripts/ops/backend.cjs');
+const { storageRewriteSql } = require('../../scripts/ops/staging-copy-driver.cjs');
 const root = path.resolve(__dirname, '../..');
 const connection = process.env.OPS_TEST_DATABASE_URL;
 if (!connection)
@@ -19,6 +20,50 @@ if (!connection)
 const target = core.requireLocalDatabase({ DATABASE_URL: connection });
 if (!/test/i.test(target.name))
   throw new Error('Operations integration tests require test in the database name.');
+
+test('storage URL recovery skips generated Auth columns in older manifests', async () => {
+  const { Client } = require('pg');
+  const client = new Client({ connectionString: connection });
+  const schema = 'recovery_generated_' + randomUUID().replaceAll('-', '');
+  const oldOrigin = 'https://source.invalid/storage/v1/object/';
+  const newOrigin = 'https://destination.invalid/storage/v1/object/';
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`CREATE SCHEMA "${schema}"; CREATE TABLE "${schema}".identities (
+      url text, identity_data jsonb,
+      derived_url text GENERATED ALWAYS AS (url) STORED,
+      email text GENERATED ALWAYS AS (identity_data->>'email') STORED
+    )`);
+    await client.query(`INSERT INTO "${schema}".identities(url,identity_data) VALUES ($1,$2)`, [
+      oldOrigin + 'avatar.png',
+      { email: 'synthetic@example.invalid', image: oldOrigin + 'avatar.png' },
+    ]);
+    // Legacy manifest records have no is_generated flag. The target catalog is
+    // authoritative, including when a generated value has no URL to rewrite.
+    for (const [column_name, data_type] of [
+      ['url', 'text'],
+      ['identity_data', 'jsonb'],
+      ['derived_url', 'text'],
+      ['email', 'text'],
+    ])
+      await client.query(
+        storageRewriteSql(
+          { table_schema: schema, table_name: 'identities', column_name, data_type },
+          oldOrigin,
+          newOrigin,
+        ),
+      );
+    const row = (await client.query(`SELECT * FROM "${schema}".identities`)).rows[0];
+    assert.equal(row.url, newOrigin + 'avatar.png');
+    assert.equal(row.derived_url, row.url);
+    assert.equal(row.email, 'synthetic@example.invalid');
+    assert.equal(row.identity_data.image, row.url);
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
+  }
+});
 
 test(
   'operations against disposable PostgreSQL and local authentication HTTP fixture',
