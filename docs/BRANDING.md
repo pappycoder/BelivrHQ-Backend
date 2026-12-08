@@ -42,3 +42,9 @@ The branding PR also restores CI readiness: patch glob/minimatch resolutions and
 Receipt and invitation assertions now expect the selected wordmark asset and mint colour. Local validation passed 165 unit suites / 5,171 tests with coverage and 33 integration suites / 226 tests against a disposable loopback-only PostgreSQL database, which was stopped afterwards. A clean npm install, Prisma generation, TypeScript, the unchanged security gate and archive regression checks passed. Hosted CI still gates merging.
 
 The security test command includes buffered and streaming XLSX round trips plus absolute-ignore handling under brace-containing directories. Upstream references: [glob fix](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), [minimatch fix](https://github.com/advisories/GHSA-3924-r96c-gp9w).
+
+### Brand typography roles
+
+The supplied brand guide assigns **Inter** to body copy, tables and controls, **Inter Tight** to product headings and compact interface labels, and **Fraunces** to editorial/public storytelling headings. Use bundled, SIL OFL licensed fonts; keep logo lettering as supplied vector outlines. Code remains monospace for readability. Email clients that block web fonts use the declared system fallbacks; the generated Supabase HTML must be pasted manually after the public font assets are deployed.
+
+Print exports embed a static Inter derivative with supplemental DejaVu glyphs for existing multilingual coverage (both licenses are retained beside the fonts). The source kit’s `09-source/generate-print-fonts.py` reproduces the regular/bold assets using FontTools; Inter glyphs take precedence. Spreadsheet files request Inter / Inter Tight and use the viewer’s fallback when those fonts are not installed.
