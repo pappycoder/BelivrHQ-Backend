@@ -1,3 +1,7 @@
+- **2026-12-13 — Owner authorizes combined dependency rollout.** Preserve the original histories of PRs #137–#140 in one staging integration. Reconcile and test the combined npm/pnpm graph against the pending billing/usage release, then promote the identical staging-accepted source to main only after all required checks and hosted acceptance succeed. Preserve disabled unattended charging pending Flutterwave approval, migration safety and existing deployment gates; do not bypass the unresolved Vercel build failure.
+
+- **2026-12-13 — Refresh dependency PR #140.** Merge current main into the existing Prisma CLI 7.10.1 PR without rewriting its ancestry. Preserve security, Docker, coverage and release gates; test the updated branch independently. No deployment, schema migration, worker activation or hosted configuration change.
+
 - **2026-12-13 — Refresh dependency PR #139.** Merge current main into the existing NestJS common 11.2.12 PR without rewriting its ancestry. Preserve security, Docker, coverage and release gates; test the updated branch independently. No deployment, schema migration, worker activation or hosted configuration change.
 
 - **2026-12-13 — Refresh dependency PR #138.** Merge current main into the existing Supabase SDK 2.120.0 PR without rewriting its ancestry. Preserve security, Docker, coverage and release gates; test the updated branch independently. No deployment, schema migration, worker activation or hosted configuration change.
