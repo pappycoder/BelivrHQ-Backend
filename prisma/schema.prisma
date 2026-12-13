@@ -1919,6 +1919,7 @@ model ChurchUsageLedger {
   @@map("church_usage_ledger")
 }
 model ChurchUploadReservation {
+  requested_by String?
   id String @id
   church_id String
   bytes BigInt
@@ -1928,6 +1929,7 @@ model ChurchUploadReservation {
   created_at DateTime @default(now())
   church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
   @@index([church_id], map: "church_upload_reservations_church")
+  @@index([church_id, requested_by, expires_at], map: "church_upload_reservations_requester")
   @@map("church_upload_reservations")
 }
 
