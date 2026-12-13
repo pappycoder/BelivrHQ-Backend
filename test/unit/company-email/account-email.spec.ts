@@ -155,7 +155,8 @@ describe('shared system email design', () => {
       { churchName: 'Church', code: '012345', expiresInMinutes: 10 },
       webUrl,
     );
-    expect(content.html).toContain('font-family:Consolas');
+    expect(content.html).toContain("font-family:'Inter Tight',Inter,Arial,sans-serif");
+    expect(content.html).toContain('font-variant-numeric:tabular-nums');
     expect(content.html).toContain('letter-spacing:7px');
     expect(content.html.match(/012345/g)).toHaveLength(1);
     expect(content.text).toContain('Sign-in code: 012345');

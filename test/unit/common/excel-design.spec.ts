@@ -154,7 +154,7 @@ describe('Spreadsheet export and import-template contracts', () => {
     expect(exported.pageSetup.orientation).toBe('portrait');
     expect(template.getCell('A1').value).toBe('Record');
     expect(template.getCell('A2').value).toBeNull();
-    expect(template.getCell('A500').font?.name).toBe('Aptos');
+    expect(template.getCell('A500').font?.name).toBe('Inter');
   });
 
   it('sanitizes, bounds and deduplicates worksheet names, including reserved choice sheets', () => {
