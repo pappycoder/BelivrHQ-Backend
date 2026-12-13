@@ -35,7 +35,7 @@ export class AutomaticRenewalService {
         where: { church_id: churchId },
       });
       if (
-        mandate.next_charge_at.getTime() < Date.now() - 24 * 3600000 ||
+        mandate.next_charge_at.getTime() < Date.now() - 48 * 3600000 ||
         subscription.paid_until?.getTime() !== mandate.next_charge_at.getTime() ||
         subscription.plan !== mandate.plan ||
         subscription.cycle !== mandate.cycle ||

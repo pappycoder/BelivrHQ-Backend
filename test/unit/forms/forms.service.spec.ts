@@ -125,9 +125,9 @@ describe('FormsService', () => {
       plan: 'essentials',
       paid_until: new Date(Date.now() + 86400000),
     });
-    await expect(service.getPublicFormMeta('token')).rejects.toThrow('not available');
+    await expect(service.getPublicFormMeta('token')).rejects.toThrow('Upgrade your plan');
     await expect(service.submitByPublicToken('token', { data: {} })).rejects.toThrow(
-      'not available',
+      'Upgrade your plan',
     );
     expect(prisma.formSubmission.create).not.toHaveBeenCalled();
   });

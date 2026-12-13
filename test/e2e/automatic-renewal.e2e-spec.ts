@@ -123,8 +123,8 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     verified.set(result.reference, payment);
     return { quote, result, payment };
   }
-  async function makeDue() {
-    const due = new Date(Date.now() - 1000);
+  async function makeDue(ageMs = 1000) {
+    const due = new Date(Date.now() - ageMs);
     const current = await prisma.platformSubscription.findUniqueOrThrow({
       where: { church_id: id },
     });
@@ -315,7 +315,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     await makeDue();
     await prisma.billingMandate.update({
       where: { church_id: id },
-      data: { next_charge_at: new Date(Date.now() - 48 * 3600000) },
+      data: { next_charge_at: new Date(Date.now() - 72 * 3600000) },
     });
     await worker.charge(id);
     expect(provider.chargeSavedCard).not.toHaveBeenCalled();
@@ -363,5 +363,15 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
       config.set('SUBSCRIPTION_AUTORENEW_ENABLED', 'true');
       config.set('FLUTTERWAVE_NOAUTH_APPROVED', 'true');
     }
+  });
+  it('allows a daily scheduler to verify a renewal 25 hours after its due time', async () => {
+    const { result } = await checkout();
+    await billing.verify(id, result.reference);
+    const due = await makeDue(25 * 3600000);
+    await worker.charge(id);
+    expect(provider.chargeSavedCard).toHaveBeenCalledTimes(1);
+    expect((await billing.status(id)).subscription?.paid_until).toEqual(
+      subscriptionEnd(due, 'monthly'),
+    );
   });
 });

@@ -16,7 +16,7 @@ Persist refund intent before requesting it. Confirm an outstanding refund agains
 
 ## Renewal and cancellation
 
-An authenticated scheduled HTTP job processes due renewals; no persistent worker is required. See BILLING-SCHEDULED-JOBS.md. It locks the church, validates mandate/entitlement continuity, records one deterministic reference and unique mandate-period key, then dispatches a Flutterwave saved-token charge under the same church lock used for cancellation. Grant access only after server verification. Pending or unknown provider outcomes are reconciled, never blindly charged twice. Expired tokens, held/changed plans or billing dates over 24 hours overdue require review; no mass catch-up billing.
+An authenticated scheduled HTTP job processes due renewals; no persistent worker is required. See BILLING-SCHEDULED-JOBS.md. It locks the church, validates mandate/entitlement continuity, records one deterministic reference and unique mandate-period key, then dispatches a Flutterwave saved-token charge under the same church lock used for cancellation. Grant access only after server verification. Pending or unknown provider outcomes are reconciled, never blindly charged twice. Expired tokens, held/changed plans or billing dates over 48 hours overdue require review; no mass catch-up billing.
 
 Church administrators cancel from Plan & Billing or Settings → Billing. Cancellation is durable and idempotent, stops future dispatch, and preserves remaining paid/free access. Already-dispatched payments may settle; reconciliation preserves the cancelled state. Role and billing:update checks remain required. Cancel automatic renewal before changing plans; any new mandate requires fresh authorization.
 

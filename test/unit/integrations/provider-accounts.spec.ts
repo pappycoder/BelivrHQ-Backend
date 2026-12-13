@@ -127,7 +127,7 @@ describe('Provider plan boundaries', () => {
     for (const channel of ['email', 'sms', 'whatsapp'])
       await expect(
         service.configure('church', channel, { mode: 'custom', accountId: 'account' }, 'user'),
-      ).rejects.toThrow('not available');
+      ).rejects.toThrow('Upgrade your plan');
     expect(prisma.integrationChannel.upsert).not.toHaveBeenCalled();
   });
 
@@ -142,10 +142,10 @@ describe('Provider plan boundaries', () => {
     const { service, prisma } = fixture('community');
     await expect(
       service.create('church', 'twilio', 'SMS', { accountSid: 'sid', authToken: 'secret' }, 'user'),
-    ).rejects.toThrow('not available');
+    ).rejects.toThrow('Upgrade your plan');
     await expect(
       service.configure('church', 'sms', { mode: 'custom', accountId: 'account' }, 'user'),
-    ).rejects.toThrow('not available');
+    ).rejects.toThrow('Upgrade your plan');
     expect(prisma.integrationAccount.create).not.toHaveBeenCalled();
     expect(prisma.integrationChannel.upsert).not.toHaveBeenCalled();
   });

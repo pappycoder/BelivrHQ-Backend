@@ -206,7 +206,7 @@ describe('Scheduled subscription jobs (HTTP + real PostgreSQL leases)', () => {
     expect((await first).status).toBe(200);
     expect(renewals.charge).toHaveBeenCalledTimes(1);
   });
-  it('recovers an expired lease and stops at one due mandate', async () => {
+  it('recovers an expired lease and selects each due church once per batch', async () => {
     await due();
     await prisma.billingJobState.update({
       where: { job_key: 'renewals' },
@@ -220,14 +220,26 @@ describe('Scheduled subscription jobs (HTTP + real PostgreSQL leases)', () => {
     ).toBeNull();
   });
   it('persists the reconciliation cursor across cold starts, including provider failures', async () => {
-    await payment('BHQSUB_a');
-    await payment('BHQSUB_b');
+    await prisma.subscriptionPayment.createMany({
+      data: Array.from({ length: 101 }, (_, i) => ({
+        reference: `BHQSUB_${String(i).padStart(3, '0')}`,
+        church_id: id,
+        gateway: 'flutterwave' as const,
+        plan: 'essentials' as const,
+        cycle: 'monthly' as const,
+        amount: 10,
+        currency: 'USD',
+        intent: 'renewal',
+        status: 'failed' as const,
+      })),
+    });
     billing.reconcilePayment.mockRejectedValueOnce(new Error('provider unavailable'));
     expect((await request('reconciliation')).status).toBe(503);
+    expect(billing.reconcilePayment).toHaveBeenCalledTimes(100);
     const other = new BillingJobsService(prisma, config, renewals as never, billing as never);
     await other.run('reconciliation');
-    expect(billing.reconcilePayment.mock.calls.map((c) => c[1])).toEqual(['BHQSUB_a', 'BHQSUB_b']);
-    await other.run('reconciliation');
+    expect(billing.reconcilePayment).toHaveBeenCalledTimes(101);
+    expect(billing.reconcilePayment.mock.calls[100][1]).toBe('BHQSUB_100');
     expect(
       (await prisma.billingJobState.findUniqueOrThrow({ where: { job_key: 'reconciliation' } }))
         .cursor,

@@ -1,10 +1,22 @@
 {
-  "description": "Configure with an external HTTP scheduler after deployment. Do not put secrets in URLs.",
+  "description": "Native daily Vercel schedules are configured in vercel.json. Use an external scheduler only instead of the native schedules, not in addition.",
   "method": "POST",
-  "headers": { "Authorization": "Bearer <environment-specific CRON_SECRET>" },
-  "timeoutSeconds": 60,
+  "headers": {
+    "Authorization": "Bearer <environment-specific CRON_SECRET>"
+  },
+  "timeoutSeconds": 300,
   "jobs": [
-    { "name": "subscription-renewals", "cron": "* * * * *", "productionUrl": "https://api.belivrhq.com/api/v1/jobs/billing/renewals", "stagingUrl": "https://staging-api.belivrhq.com/api/v1/jobs/billing/renewals" },
-    { "name": "subscription-reconciliation", "cron": "* * * * *", "productionUrl": "https://api.belivrhq.com/api/v1/jobs/billing/reconciliation", "stagingUrl": "https://staging-api.belivrhq.com/api/v1/jobs/billing/reconciliation" }
+    {
+      "name": "subscription-renewals",
+      "cron": "0 1 * * *",
+      "productionUrl": "https://api.belivrhq.com/api/v1/jobs/billing/renewals",
+      "stagingUrl": "https://staging-api.belivrhq.com/api/v1/jobs/billing/renewals"
+    },
+    {
+      "name": "subscription-reconciliation",
+      "cron": "0 2 * * *",
+      "productionUrl": "https://api.belivrhq.com/api/v1/jobs/billing/reconciliation",
+      "stagingUrl": "https://staging-api.belivrhq.com/api/v1/jobs/billing/reconciliation"
+    }
   ]
 }

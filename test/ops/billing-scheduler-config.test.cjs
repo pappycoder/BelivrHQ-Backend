@@ -75,3 +75,13 @@ test('does not disclose provider responses containing credential values', async 
     (error) => error.message.includes('HTTP 403') && !error.message.includes(base.CRON_SECRET),
   );
 });
+test('native cron uses two daily Hobby-compatible calls and a bounded function duration', () => {
+  const config = require('../../vercel.json');
+  assert.equal(config.crons.length, 2);
+  assert.deepEqual(config.crons.map((row) => row.path).sort(), [
+    '/api/v1/jobs/billing/reconciliation',
+    '/api/v1/jobs/billing/renewals',
+  ]);
+  for (const row of config.crons) assert.match(row.schedule, /^\d{1,2} \d{1,2} \* \* \*$/);
+  assert.equal(config.functions['src/main.ts'].maxDuration, 300);
+});
