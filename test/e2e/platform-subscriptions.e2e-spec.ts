@@ -1,3 +1,4 @@
+import { UsageService } from '../../src/billing/usage.service';
 import { CompanyEmailService } from '../../src/company-email/company-email.service';
 import { SubscriptionPricingService } from '../../src/billing/subscription-pricing.service';
 import { RedisService } from '../../src/redis/redis.service';
@@ -201,6 +202,7 @@ describe('Platform subscription checkout (PostgreSQL + HTTP)', () => {
     const module = await Test.createTestingModule({
       controllers: [BillingController, BillingWebhookController],
       providers: [
+        UsageService,
         BillingService,
         {
           provide: CompanyEmailService,
@@ -279,6 +281,13 @@ describe('Platform subscription checkout (PostgreSQL + HTTP)', () => {
   });
   it('requires authentication and administrator billing permissions', async () => {
     expect((await request('/billing/subscription', 'GET', undefined, '')).status).toBe(401);
+    expect((await request('/billing/usage', 'GET', undefined, '')).status).toBe(401);
+    expect((await request('/billing/usage', 'GET', undefined, 'secretary')).status).toBe(403);
+    const usageResponse = await request('/billing/usage', 'GET', undefined, 'super_admin');
+    expect(usageResponse.status).toBe(200);
+    expect((await result(usageResponse)).resources).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: 'members', used: 0 })]),
+    );
     for (const role of [
       'member',
       'usher',
@@ -292,6 +301,9 @@ describe('Platform subscription checkout (PostgreSQL + HTTP)', () => {
       200,
     );
     expect((await request('/billing/subscription', 'GET', undefined, 'readonly')).status).toBe(403);
+    expect((await request('/billing/renewal/cancel', 'POST', {}, 'member')).status).toBe(403);
+    expect((await request('/billing/renewal/cancel', 'POST', {}, 'readonly')).status).toBe(403);
+    expect((await request('/billing/renewal/cancel', 'POST', {}, '')).status).toBe(401);
     expect(
       (
         await request(

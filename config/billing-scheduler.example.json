@@ -1,0 +1,10 @@
+{
+  "description": "Configure with an external HTTP scheduler after deployment. Do not put secrets in URLs.",
+  "method": "POST",
+  "headers": { "Authorization": "Bearer <environment-specific CRON_SECRET>" },
+  "timeoutSeconds": 60,
+  "jobs": [
+    { "name": "subscription-renewals", "cron": "* * * * *", "productionUrl": "https://api.belivrhq.com/api/v1/jobs/billing/renewals", "stagingUrl": "https://staging-api.belivrhq.com/api/v1/jobs/billing/renewals" },
+    { "name": "subscription-reconciliation", "cron": "* * * * *", "productionUrl": "https://api.belivrhq.com/api/v1/jobs/billing/reconciliation", "stagingUrl": "https://staging-api.belivrhq.com/api/v1/jobs/billing/reconciliation" }
+  ]
+}

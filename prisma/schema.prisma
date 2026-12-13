@@ -170,6 +170,10 @@ enum SubmissionStatus {
 // ─── Models: Church and branch structure ───
 
 model Church {
+  billing_mandate BillingMandate?
+  usage_anchor ChurchUsageAnchor?
+  usage_ledger ChurchUsageLedger[]
+  upload_reservations ChurchUploadReservation[]
   acquisition ChurchAcquisition?
   id String @id @default(uuid())
 
@@ -309,6 +313,7 @@ model SubscriptionPayment {
   reference               String  @id
   church_id               String
   provider_transaction_id String?
+  renewal_cycle_key String? @unique
 
   gateway               SubscriptionGateway
   plan                  SubscriptionPlan
@@ -1888,4 +1893,85 @@ model AcquisitionDaily {
   count Int @default(0)
   @@id([day, event, campaign_key])
   @@map("acquisition_daily")
+}
+
+// Subscription usage: server-only tables, protected by RLS and transaction-bound triggers.
+model PlanUsagePolicy {
+  resource String @id
+  definition Json
+  @@map("plan_usage_policies")
+}
+model ChurchUsageAnchor {
+  church_id String @id
+  anchor DateTime
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  @@map("church_usage_anchors")
+}
+model ChurchUsageLedger {
+  church_id String
+  resource String
+  entity_id String
+  period_start DateTime
+  quantity BigInt
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  @@id([church_id, resource, entity_id])
+  @@index([church_id, resource, period_start], map: "church_usage_ledger_period")
+  @@map("church_usage_ledger")
+}
+model ChurchUploadReservation {
+  id String @id
+  church_id String
+  bytes BigInt
+  bucket String
+  path String
+  expires_at DateTime
+  created_at DateTime @default(now())
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  @@index([church_id], map: "church_upload_reservations_church")
+  @@map("church_upload_reservations")
+}
+
+model BillingMandate {
+  church_id String @id
+  id String @unique
+  enabled Boolean @default(false)
+  consent_at DateTime
+  consent_version String
+  plan SubscriptionPlan
+  cycle BillingCycle
+  currency String
+  amount Int
+  billing_email String
+  token_ciphertext String
+  token_hash String @unique
+  card_brand String
+  card_last4 String
+  card_expiry String
+  verified_at DateTime
+  token_expires_at DateTime
+  next_charge_at DateTime
+  cancelled_at DateTime?
+  state String @default("active")
+  attempt_reference String?
+  trial_started_at DateTime?
+  trial_ends_at DateTime?
+  verification_reference String
+  verification_amount Int
+  refund_state String @default("not_required")
+  refund_id String?
+  updated_at DateTime @default(now())
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  @@index([enabled,next_charge_at], map: "billing_mandates_due")
+  @@map("billing_mandates")
+}
+
+model BillingJobState {
+  job_key String @id
+  cursor String @default("")
+  lease_token String?
+  lease_until DateTime?
+  last_started_at DateTime?
+  last_completed_at DateTime?
+  last_failed Boolean @default(false)
+  @@map("billing_job_states")
 }

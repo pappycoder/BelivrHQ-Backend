@@ -72,6 +72,10 @@ describe('Managed media storage, byte validation and ownership', () => {
     provider.createBucket.mockResolvedValue({ error: null });
     audit.log.mockResolvedValue(undefined);
     prisma = createPrismaMock();
+
+    (prisma.$transaction as unknown as jest.Mock).mockImplementation((callback) =>
+      callback(prisma),
+    );
     prisma.branch.findFirst.mockResolvedValue({ id: branch });
     prisma.mediaAsset.findFirst.mockResolvedValue(asset);
     prisma.mediaAsset.create.mockImplementation(({ data }) => Promise.resolve(data));
@@ -93,6 +97,17 @@ describe('Managed media storage, byte validation and ownership', () => {
       audit as never,
       new BranchScopeService(new RequestContextService()),
     );
+  });
+
+  it('rejects exhausted storage before sending any file bytes to the provider', async () => {
+    (prisma.$executeRaw as unknown as jest.Mock).mockRejectedValueOnce(
+      new Error('PLAN_LIMIT_REACHED:storage'),
+    );
+    await expect(service.uploadFile(file(), 'documents', church, 'owner', viewer)).rejects.toThrow(
+      'PLAN_LIMIT_REACHED:storage',
+    );
+    expect(storage.upload).not.toHaveBeenCalled();
+    expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
   });
 
   const signatures = [

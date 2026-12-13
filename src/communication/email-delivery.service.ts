@@ -91,16 +91,6 @@ export class EmailDeliveryService {
       const integration = await this.accounts.resolve(churchId, 'email');
       if (!integration)
         throw new InternalServerErrorException('Configure a church email account first');
-      const id = await this.accounts.deliver(integration, 'email', {
-        ...integration.settings,
-        from: integration.settings.from,
-        to,
-        subject,
-        text: organizationOptions?.text ?? subject,
-        ...(organizationOptions?.text ? { plainText: organizationOptions.text } : {}),
-        html,
-        attachment,
-      });
       const message = await this.prisma.message.create({
         data: {
           church_id: churchId,
@@ -108,14 +98,43 @@ export class EmailDeliveryService {
           direction: 'outbound',
           channel: 'email',
           content: subject,
-          status: 'sent',
+          status: 'pending',
           metadata: {
             provider: integration.provider,
-            provider_id: id,
             integration_account_id: integration.accountId,
           },
         },
       });
+      try {
+        const id = await this.accounts.deliver(integration, 'email', {
+          ...integration.settings,
+          from: integration.settings.from,
+          to,
+          subject,
+          text: organizationOptions?.text ?? subject,
+          ...(organizationOptions?.text ? { plainText: organizationOptions.text } : {}),
+          html,
+          attachment,
+        });
+        await this.prisma.message.update({
+          where: { id: message.id },
+          data: {
+            status: 'sent',
+            metadata: {
+              provider: integration.provider,
+              provider_id: id,
+              integration_account_id: integration.accountId,
+            },
+          },
+        });
+      } catch (error) {
+        // A timeout may occur after provider acceptance. Keep its reservation, never blindly refund/retry.
+        await this.prisma.message.update({
+          where: { id: message.id },
+          data: { status: 'unknown' },
+        });
+        throw error;
+      }
       return message.id;
     }
     const apiKey = this.config.get<string>('RESEND_API_KEY', '');

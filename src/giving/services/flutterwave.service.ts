@@ -1,3 +1,4 @@
+import { verificationRefundState } from './verification-refund-state';
 import { BRAND_NAME } from '../../brand/brand';
 import { record, parsePaymentEvent, PaymentAdjustment } from './payment-lifecycle';
 /**
@@ -53,6 +54,7 @@ interface FlutterwaveVerifyResponse {
     status: string;
     created_at: string;
     payment_type: string;
+    card?: { token?: string; type?: string; last_4digits?: string; expiry?: string };
     customer: {
       name: string;
       email: string;
@@ -155,6 +157,7 @@ export class FlutterwaveService implements PaymentGatewayProvider {
       ...(metadata?.purpose === 'belivrhq_subscription'
         ? { customizations: { title: BRAND_NAME, description: 'Church workspace subscription' } }
         : {}),
+      ...(metadata?.autoRenew ? { payment_options: 'card' } : {}),
       meta: metadata,
     };
 
@@ -261,7 +264,91 @@ export class FlutterwaveService implements PaymentGatewayProvider {
       paidAt: result.data.created_at,
       channel: result.data.payment_type,
       customerEmail: result.data.customer?.email ?? '',
+      ...(result.data.card
+        ? {
+            card: {
+              token: result.data.card.token ?? '',
+              brand: result.data.card.type ?? '',
+              last4: result.data.card.last_4digits ?? '',
+              expiry: result.data.card.expiry ?? '',
+            },
+          }
+        : {}),
     };
+  }
+
+  /** Callers persist the reference before dispatch; uncertain outcomes are reconciled, never blindly resent. */
+  async chargeSavedCard(input: {
+    token: string;
+    email: string;
+    amount: number;
+    currency: string;
+    reference: string;
+  }) {
+    const result = await this.request<{
+      status: string;
+      data?: { status?: string; tx_ref?: string; auth_model?: string; meta?: unknown };
+    }>(`${this.baseUrl}/tokenized-charges`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.secretKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: input.token,
+        email: input.email,
+        amount: input.amount,
+        currency: input.currency,
+        country: this.config.get<string>('FLUTTERWAVE_MERCHANT_COUNTRY', 'NG'),
+        tx_ref: input.reference,
+        redirect_url: `${this.config.getOrThrow<string>('WEB_URL').replace(/\/$/, '')}/subscription`,
+        narration: 'BelivrHQ subscription renewal',
+      }),
+    });
+    if (result.status !== 'success')
+      throw new ServiceUnavailableException(
+        'Automatic payment was not confirmed. Review Plan & Billing.',
+      );
+    return result.data;
+  }
+
+  async refundVerification(transactionId: string, amount: number) {
+    if (!/^\d+$/.test(transactionId))
+      throw new BadRequestException('Invalid verification transaction');
+    const result = await this.request<{ status: string; data?: { id?: number; status?: string } }>(
+      `${this.baseUrl}/transactions/${transactionId}/refund`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.secretKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          comments: 'Refund of BelivrHQ Essentials card-verification payment',
+        }),
+      },
+    );
+    if (result.status !== 'success' || !result.data?.id)
+      throw new ServiceUnavailableException('Verification refund requires reconciliation.');
+    return {
+      id: String(result.data.id),
+      state: verificationRefundState(result.data.status),
+    };
+  }
+
+  async verificationRefundStatus(id: string) {
+    if (!/^\d+$/.test(id)) throw new BadRequestException('Invalid refund reference');
+    const result = await this.request<{
+      status: string;
+      data?: {
+        status?: string;
+        amount?: number;
+        amount_refunded?: number;
+        tx_id?: number;
+        currency?: string;
+      };
+    }>(`${this.baseUrl}/refunds/${id}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${this.secretKey}` },
+    });
+    if (result.status !== 'success' || !result.data)
+      throw new ServiceUnavailableException('Refund status is unavailable.');
+    return { ...result.data, amount: result.data.amount_refunded ?? result.data.amount };
   }
 
   async listAdjustments(payment: {

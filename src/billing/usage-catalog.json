@@ -1,0 +1,648 @@
+[
+  {
+    "key": "members",
+    "label": "Members",
+    "group": "People",
+    "table": "members",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 100,
+      "community": 300,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "visitors",
+    "label": "Visitors",
+    "group": "People",
+    "table": "visitors",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 100,
+      "community": 500,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "families",
+    "label": "Families / households",
+    "group": "People",
+    "table": "families",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 100,
+      "community": 300,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "staff",
+    "label": "Staff accounts",
+    "group": "People",
+    "table": "profiles",
+    "feature": null,
+    "kind": "records",
+    "predicate": "cardinality(role)>0",
+    "amount": "1",
+    "limits": {
+      "essentials": 2,
+      "community": 5,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "locations",
+    "label": "Locations",
+    "group": "Church setup",
+    "table": "branches",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 1,
+      "community": 1,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "services",
+    "label": "Service schedules",
+    "group": "Church setup",
+    "table": "services",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 5,
+      "community": 15,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "custom_fields",
+    "label": "Custom member fields",
+    "group": "Church setup",
+    "table": "custom_field_definitions",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 5,
+      "community": 15,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "giving_categories",
+    "label": "Giving categories",
+    "group": "Giving",
+    "table": "giving_categories",
+    "feature": "giving",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 10,
+      "community": 30,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "recurring_giving",
+    "label": "Recurring giving schedules",
+    "group": "Giving",
+    "table": "recurring_giving",
+    "feature": "giving",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 100,
+      "community": 300,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "departments",
+    "label": "Departments",
+    "group": "Groups",
+    "table": "departments",
+    "feature": "groups",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 10,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "cell_groups",
+    "label": "Cell groups",
+    "group": "Groups",
+    "table": "cell_groups",
+    "feature": "groups",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 20,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "custom_roles",
+    "label": "Custom staff roles",
+    "group": "Church setup",
+    "table": "roles",
+    "feature": "custom_roles",
+    "kind": "records",
+    "predicate": "church_id IS NOT NULL",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "events",
+    "label": "Events created",
+    "group": "Events",
+    "table": "events",
+    "feature": "events",
+    "kind": "monthly",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 10,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "event_registrations",
+    "label": "Event registrations",
+    "group": "Events",
+    "table": "event_registrations",
+    "feature": "events",
+    "kind": "monthly",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 1000,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "tickets",
+    "label": "Paid tickets issued",
+    "group": "Events",
+    "table": "tickets",
+    "feature": "tickets",
+    "kind": "monthly",
+    "predicate": "price_paid>0",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "(SELECT church_id FROM events WHERE id=event_id)",
+    "uncapped": false
+  },
+  {
+    "key": "ticket_tiers",
+    "label": "Ticket tiers",
+    "group": "Events",
+    "table": "event_ticket_tiers",
+    "feature": "tickets",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "(SELECT church_id FROM events WHERE id=event_id)",
+    "uncapped": false
+  },
+  {
+    "key": "forms",
+    "label": "Forms",
+    "group": "Forms",
+    "table": "forms",
+    "feature": "forms",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 10,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "form_fields",
+    "label": "Fields per form",
+    "group": "Forms",
+    "table": "forms",
+    "feature": "forms",
+    "kind": "per_record",
+    "predicate": "TRUE",
+    "amount": "jsonb_array_length(fields)",
+    "limits": {
+      "essentials": 0,
+      "community": 25,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "form_submissions",
+    "label": "Form submissions",
+    "group": "Forms",
+    "table": "form_submissions",
+    "feature": "forms",
+    "kind": "monthly",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 1000,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "intake_submissions",
+    "label": "Public people intake submissions",
+    "group": "People",
+    "table": "intake_submissions",
+    "feature": null,
+    "kind": "monthly",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 300,
+      "community": 1500,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "templates",
+    "label": "Message templates",
+    "group": "Communication",
+    "table": "templates",
+    "feature": "email",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 25,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "email_sends",
+    "label": "Email recipient sends",
+    "group": "Communication",
+    "table": "messages",
+    "feature": "email",
+    "kind": "monthly",
+    "predicate": "channel='email' AND direction='outbound' AND status<>'failed'",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 3000,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "sms_sends",
+    "label": "SMS recipient sends",
+    "group": "Communication",
+    "table": "messages",
+    "feature": "sms",
+    "kind": "monthly",
+    "predicate": "channel='sms' AND direction='outbound' AND status<>'failed'",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "whatsapp_sends",
+    "label": "WhatsApp outbound messages",
+    "group": "Communication",
+    "table": "messages",
+    "feature": "whatsapp",
+    "kind": "monthly",
+    "predicate": "channel='whatsapp' AND direction='outbound' AND status<>'failed'",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "sermons",
+    "label": "Sermons",
+    "group": "Media",
+    "table": "sermons",
+    "feature": "media",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 250,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "storage",
+    "label": "Uploaded storage",
+    "group": "Media",
+    "table": "media_assets",
+    "feature": null,
+    "kind": "bytes",
+    "predicate": "TRUE",
+    "amount": "size_bytes",
+    "limits": {
+      "essentials": 100000000,
+      "community": 2000000000,
+      "network": 5000000000
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "media_entries",
+    "label": "Media library entries",
+    "group": "Media",
+    "table": "media_assets",
+    "feature": "media",
+    "kind": "records",
+    "predicate": "folder NOT IN ('churches','branches','profiles','assets','form-attachments')",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": -1,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "webhooks",
+    "label": "Webhook endpoints",
+    "group": "Integrations",
+    "table": "webhook_subscriptions",
+    "feature": "webhooks",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "webhook_deliveries",
+    "label": "Webhook deliveries",
+    "group": "Integrations",
+    "table": "webhook_deliveries",
+    "feature": "webhooks",
+    "kind": "monthly",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "(SELECT church_id FROM webhook_subscriptions WHERE id=subscription_id)",
+    "uncapped": false
+  },
+  {
+    "key": "pastoral_notes",
+    "label": "Pastoral notes",
+    "group": "Pastoral care",
+    "table": "pastoral_notes",
+    "feature": "pastoral",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "life_events",
+    "label": "Life-event records",
+    "group": "Pastoral care",
+    "table": "life_events",
+    "feature": "pastoral",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "appointments",
+    "label": "Appointments",
+    "group": "Pastoral care",
+    "table": "appointments",
+    "feature": "pastoral",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "assets",
+    "label": "Assets",
+    "group": "Assets",
+    "table": "assets",
+    "feature": "assets",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "asset_categories",
+    "label": "Asset categories",
+    "group": "Assets",
+    "table": "asset_categories",
+    "feature": "assets",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": false
+  },
+  {
+    "key": "asset_loans",
+    "label": "Asset loans",
+    "group": "Assets",
+    "table": "asset_loans",
+    "feature": "assets",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "(SELECT church_id FROM assets WHERE id=asset_id)",
+    "uncapped": false
+  },
+  {
+    "key": "asset_maintenance",
+    "label": "Maintenance records",
+    "group": "Assets",
+    "table": "asset_maintenance",
+    "feature": "assets",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": 0,
+      "community": 0,
+      "network": -1
+    },
+    "scope": "(SELECT church_id FROM assets WHERE id=asset_id)",
+    "uncapped": false
+  },
+  {
+    "key": "attendance",
+    "label": "Attendance entries",
+    "group": "Attendance",
+    "table": "attendance",
+    "feature": null,
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": -1,
+      "community": -1,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": true
+  },
+  {
+    "key": "giving_transactions",
+    "label": "Giving transactions",
+    "group": "Giving",
+    "table": "transactions",
+    "feature": "giving",
+    "kind": "records",
+    "predicate": "TRUE",
+    "amount": "1",
+    "limits": {
+      "essentials": -1,
+      "community": -1,
+      "network": -1
+    },
+    "scope": "church_id",
+    "uncapped": true
+  }
+]

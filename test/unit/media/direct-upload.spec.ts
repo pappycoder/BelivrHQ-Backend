@@ -16,7 +16,7 @@ describe('direct media authorization and completion', () => {
   let settings: Record<string, string>;
   const legacyKey = 'test-only-signing-key-'.repeat(2);
   let prisma: ReturnType<typeof createPrismaMock>;
-  let storage: { createSignedUploadUrl: jest.Mock; info: jest.Mock };
+  let storage: { createSignedUploadUrl: jest.Mock; info: jest.Mock; remove: jest.Mock };
   let audit: { log: jest.Mock };
   const input = {
     filename: 'Sunday Message.mp4',
@@ -32,10 +32,15 @@ describe('direct media authorization and completion', () => {
       .mockReset()
       .mockResolvedValue(undefined as never);
     prisma = createPrismaMock();
+
+    (prisma.$transaction as unknown as jest.Mock).mockImplementation((callback) =>
+      callback(prisma),
+    );
     prisma.branch.findFirst.mockResolvedValue({ id: 'branch-a' });
     prisma.mediaAsset.findFirst.mockResolvedValue(null);
     prisma.mediaAsset.upsert.mockImplementation(({ create }) => Promise.resolve(create));
     storage = {
+      remove: jest.fn().mockResolvedValue({ error: null }),
       createSignedUploadUrl: jest
         .fn()
         .mockResolvedValue({ data: { signedUrl: 'https://storage.example/signed' }, error: null }),

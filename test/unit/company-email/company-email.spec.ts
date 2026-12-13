@@ -28,7 +28,7 @@ describe('BelivrHQ company email presentation', () => {
       expect(mail.text).toContain('Essentials');
       expect(mail.text).toContain('Monthly');
       if (kind === 'welcome') {
-        expect(mail.text).toContain('complete payment to activate');
+        expect(mail.text).toContain('complete verified-card checkout to activate');
         expect(mail.html).not.toContain('Amount paid');
         expect(mail.subject).not.toContain('is active');
       } else {
@@ -64,7 +64,7 @@ describe('BelivrHQ company email presentation', () => {
       'billing cycle and renewal date stay the same',
     );
     expect(companyEmail({ ...input, kind: 'renewal' }, 'https://belivrhq.example').text).toContain(
-      'renewal is manual',
+      'cancel future automatic renewal',
     );
   });
 });
@@ -192,7 +192,7 @@ describe('Persistent company email dispatch', () => {
           kind: 'welcome',
           to_email: 'admin@example.org',
           from_email: 'BelivrHQ <team@example.org>',
-          text: expect.stringContaining('complete payment to activate'),
+          text: expect.stringContaining('complete verified-card checkout to activate'),
         }),
       ],
     });

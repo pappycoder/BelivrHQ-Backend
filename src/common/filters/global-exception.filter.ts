@@ -79,6 +79,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       },
     };
 
+    if (
+      code.startsWith('PLAN_') &&
+      /^\/(?:api\/v1\/)?(?:forms|intake)\/public(?:\/|$)/.test(request.url.split('?')[0])
+    ) {
+      errorResponse.error.code = 'SUBMISSIONS_UNAVAILABLE';
+      errorResponse.error.message =
+        'This service is not accepting new submissions right now. Please contact the church.';
+      delete errorResponse.error.details;
+    }
+
     const metrics = queryMetrics.getStore();
     if (metrics && !response.headersSent) {
       response.setHeader(

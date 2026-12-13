@@ -24,7 +24,7 @@ export const PLAN_RANK = { essentials: 0, community: 1, network: 2, enterprise: 
 export const PLAN_CAPACITIES = {
   essentials: { members: 100, staff: 2, locations: 1 },
   community: { members: 300, staff: 5, locations: 1 },
-  network: { members: 1500, staff: 15, locations: 3 },
+  network: { members: -1, staff: -1, locations: -1 },
 } as const;
 export const FEATURE_LEVELS = {
   staff_roles: 1,

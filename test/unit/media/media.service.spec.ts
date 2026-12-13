@@ -40,6 +40,10 @@ describe('MediaService', () => {
 
     prisma = createPrismaMock();
 
+    (prisma.$transaction as unknown as jest.Mock).mockImplementation((callback) =>
+      callback(prisma),
+    );
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RequestContextService,

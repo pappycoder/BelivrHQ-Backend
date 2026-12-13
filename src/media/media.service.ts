@@ -134,6 +134,62 @@ export class MediaService {
       .digest('base64url');
   }
 
+  /** Reserve physical bytes before any external upload URL or request is issued. */
+  private async reserveUpload(
+    id: string,
+    churchId: string,
+    bytes: number,
+    bucket: string,
+    path: string,
+  ) {
+    // A signed URL may remain usable for two hours. Never release its reservation early.
+    const stale = await this.prisma.$queryRaw<{ id: string; bucket: string; path: string }[]>`
+      SELECT id,bucket,path FROM church_upload_reservations WHERE church_id=${churchId} AND expires_at<CURRENT_TIMESTAMP LIMIT 20`;
+    for (const item of stale) {
+      const { error } = await this.supabase.client.storage.from(item.bucket).remove([item.path]);
+      if (!error)
+        await this.prisma
+          .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${item.id} AND church_id=${churchId}`;
+    }
+    await this.prisma
+      .$executeRaw`INSERT INTO church_upload_reservations(id,church_id,bytes,bucket,path,expires_at)
+      VALUES(${id},${churchId},${bytes},${bucket},${path},CURRENT_TIMESTAMP+interval '3 hours')`;
+  }
+
+  private async abandonUpload(id: string, churchId: string, bucket: string, path: string) {
+    const { error } = await this.supabase.client.storage.from(bucket).remove([path]);
+    if (!error)
+      await this.prisma
+        .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${id} AND church_id=${churchId}`;
+  }
+
+  private async saveReservedAsset(data: Prisma.MediaAssetUncheckedCreateInput, upsert = false) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM churches WHERE id=${data.church_id} FOR UPDATE`;
+        const existing = await tx.mediaAsset.findUnique({ where: { id: data.id } });
+        if (existing) return existing;
+        const released =
+          await tx.$executeRaw`DELETE FROM church_upload_reservations WHERE id=${data.id} AND church_id=${data.church_id}`;
+        if (released !== 1)
+          throw new BadRequestException(
+            'Upload reservation is missing. Please start the upload again.',
+          );
+        return upsert
+          ? tx.mediaAsset.upsert({ where: { id: data.id }, update: {}, create: data })
+          : tx.mediaAsset.create({ data });
+      });
+    } catch (error) {
+      await this.abandonUpload(
+        String(data.id),
+        data.church_id,
+        String(data.storage_bucket),
+        String(data.storage_path),
+      );
+      throw error;
+    }
+  }
+
   async prepareDirectUpload(
     dto: DirectUploadDto,
     churchId: string,
@@ -193,11 +249,14 @@ export class MediaService {
         expires: Date.now() + 60 * 60 * 1000,
       }),
     ).toString('base64url');
+    await this.reserveUpload(assetId, churchId, dto.size, bucket, path);
     const { data, error } = await this.supabase.client.storage
       .from(bucket)
       .createSignedUploadUrl(path, { upsert: false });
-    if (error || !data?.signedUrl)
+    if (error || !data?.signedUrl) {
+      await this.abandonUpload(assetId, churchId, bucket, path);
       throw new InternalServerErrorException('Unable to authorize storage upload');
+    }
     return { uploadUrl: data.signedUrl, ticket: `${payload}.${this.signUpload(payload)}` };
   }
 
@@ -272,10 +331,8 @@ export class MediaService {
       throw new BadRequestException('The uploaded file does not match its authorized type or size');
     const url = `${this.config.get<string>('WEB_URL', 'http://localhost:3000')}/api/backend/media/files/${grant.assetId}`;
     // Upsert makes a retried completion safe if the prior response was lost.
-    const asset = await this.prisma.mediaAsset.upsert({
-      where: { id: grant.assetId },
-      update: {},
-      create: {
+    const asset = await this.saveReservedAsset(
+      {
         id: grant.assetId,
         church_id: churchId,
         branch_id: grant.branchId,
@@ -289,7 +346,8 @@ export class MediaService {
         size_bytes: grant.size,
         permissions: 'members',
       },
-    });
+      true,
+    );
     await this.audit.log({
       userId,
       churchId,
@@ -342,14 +400,16 @@ export class MediaService {
     const filename = `${randomUUID()}.${ext}`;
     const path = `${folder}/${churchId}/${filename}`;
 
-    const { error } = await this.supabase.client.storage
+    await this.reserveUpload(assetId, churchId, optimized.buffer.length, storageBucket, path);
+    const { error: uploadError } = await this.supabase.client.storage
       .from(storageBucket)
       .upload(path, optimized.buffer, {
         contentType: 'image/webp',
         upsert: false,
       });
 
-    if (error) {
+    if (uploadError) {
+      await this.abandonUpload(assetId, churchId, storageBucket, path);
       this.logger.error('Supabase upload failed');
       throw new InternalServerErrorException('Failed to upload image');
     }
@@ -360,21 +420,19 @@ export class MediaService {
 
     const metadata = await sharp(optimized.buffer).metadata();
 
-    const asset = await this.prisma.mediaAsset.create({
-      data: {
-        id: assetId,
-        uploaded_by_user_id: userId ?? null,
-        storage_path: path,
-        storage_bucket: storageBucket,
-        church_id: churchId,
-        branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
-        filename,
-        url: assetUrl,
-        mime_type: 'image/webp',
-        size_bytes: optimized.buffer.length,
-        folder,
-        permissions: this.publicFolders.has(folder) ? 'public' : 'members',
-      },
+    const asset = await this.saveReservedAsset({
+      id: assetId,
+      uploaded_by_user_id: userId ?? null,
+      storage_path: path,
+      storage_bucket: storageBucket,
+      church_id: churchId,
+      branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
+      filename,
+      url: assetUrl,
+      mime_type: 'image/webp',
+      size_bytes: optimized.buffer.length,
+      folder,
+      permissions: this.publicFolders.has(folder) ? 'public' : 'members',
     });
 
     if (userId) {
@@ -444,14 +502,16 @@ export class MediaService {
         .trim()
         .slice(0, 200) || filename;
 
-    const { error } = await this.supabase.client.storage
+    await this.reserveUpload(assetId, churchId, file.buffer.length, storageBucket, path);
+    const { error: uploadError } = await this.supabase.client.storage
       .from(storageBucket)
       .upload(path, file.buffer, {
         contentType: file.mimetype,
         upsert: false,
       });
 
-    if (error) {
+    if (uploadError) {
+      await this.abandonUpload(assetId, churchId, storageBucket, path);
       this.logger.error('Supabase upload failed');
       throw new InternalServerErrorException('Failed to upload file');
     }
@@ -460,21 +520,19 @@ export class MediaService {
       ? this.supabase.client.storage.from(storageBucket).getPublicUrl(path).data.publicUrl
       : `${this.config.get<string>('WEB_URL', 'http://localhost:3000')}/api/backend/media/files/${assetId}`;
 
-    const asset = await this.prisma.mediaAsset.create({
-      data: {
-        id: assetId,
-        uploaded_by_user_id: userId ?? null,
-        storage_path: path,
-        storage_bucket: storageBucket,
-        church_id: churchId,
-        branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
-        filename: displayName,
-        url: assetUrl,
-        mime_type: file.mimetype,
-        size_bytes: file.buffer.length,
-        folder,
-        permissions: this.publicFolders.has(folder) ? 'public' : 'members',
-      },
+    const asset = await this.saveReservedAsset({
+      id: assetId,
+      uploaded_by_user_id: userId ?? null,
+      storage_path: path,
+      storage_bucket: storageBucket,
+      church_id: churchId,
+      branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
+      filename: displayName,
+      url: assetUrl,
+      mime_type: file.mimetype,
+      size_bytes: file.buffer.length,
+      folder,
+      permissions: this.publicFolders.has(folder) ? 'public' : 'members',
     });
 
     if (userId) {
