@@ -13,6 +13,7 @@ import { featureForMediaFolder } from '../billing/feature-policy';
 
 import {
   Injectable,
+  ConflictException,
   ForbiddenException,
   StreamableFile,
   Logger,
@@ -141,6 +142,7 @@ export class MediaService {
     bytes: number,
     bucket: string,
     path: string,
+    requestedBy?: string,
   ) {
     // A signed URL may remain usable for two hours. Never release its reservation early.
     const stale = await this.prisma.$queryRaw<{ id: string; bucket: string; path: string }[]>`
@@ -154,9 +156,27 @@ export class MediaService {
         await this.prisma
           .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${item.id} AND church_id=${churchId}`;
     }
-    await this.prisma
-      .$executeRaw`INSERT INTO church_upload_reservations(id,church_id,bytes,bucket,path,expires_at)
-      VALUES(${id},${churchId},${bytes},${bucket},${path},CURRENT_TIMESTAMP+interval '3 hours')`;
+    const insert = (
+      tx: Prisma.TransactionClient,
+    ) => tx.$executeRaw`INSERT INTO church_upload_reservations(id,church_id,bytes,bucket,path,expires_at,requested_by)
+      VALUES(${id},${churchId},${bytes},${bucket},${path},CURRENT_TIMESTAMP+interval '3 hours',${requestedBy ?? null})`;
+    if (!requestedBy) return insert(this.prisma);
+    // Serialize preparation across instances; completed uploads retain physical
+    // capacity but must not prevent this user from uploading another file.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM churches WHERE id=${churchId} FOR UPDATE`;
+      const pending = await tx.$queryRaw<{ id: string }[]>`
+        SELECT r.id FROM church_upload_reservations r
+        WHERE r.church_id=${churchId} AND r.requested_by=${requestedBy}
+        AND r.expires_at>CURRENT_TIMESTAMP
+        AND NOT EXISTS(SELECT 1 FROM media_assets a WHERE a.id=r.id)
+        LIMIT 1`;
+      if (pending.length)
+        throw new ConflictException(
+          'An upload is already in progress. Complete it before starting another upload.',
+        );
+      return insert(tx);
+    });
   }
 
   private async abandonUpload(
@@ -266,7 +286,7 @@ export class MediaService {
         expires: Date.now() + 60 * 60 * 1000,
       }),
     ).toString('base64url');
-    await this.reserveUpload(assetId, churchId, MAX_FILE_SIZE_BYTES, bucket, path);
+    await this.reserveUpload(assetId, churchId, MAX_FILE_SIZE_BYTES, bucket, path, userId);
     const { data, error } = await this.supabase.client.storage
       .from(bucket)
       .createSignedUploadUrl(path, { upsert: false });
@@ -419,7 +439,14 @@ export class MediaService {
     const filename = `${randomUUID()}.${ext}`;
     const path = `${folder}/${churchId}/${filename}`;
 
-    await this.reserveUpload(assetId, churchId, optimized.buffer.length, storageBucket, path);
+    await this.reserveUpload(
+      assetId,
+      churchId,
+      optimized.buffer.length,
+      storageBucket,
+      path,
+      userId,
+    );
     const { error: uploadError } = await this.supabase.client.storage
       .from(storageBucket)
       .upload(path, optimized.buffer, {
@@ -521,7 +548,7 @@ export class MediaService {
         .trim()
         .slice(0, 200) || filename;
 
-    await this.reserveUpload(assetId, churchId, file.buffer.length, storageBucket, path);
+    await this.reserveUpload(assetId, churchId, file.buffer.length, storageBucket, path, userId);
     const { error: uploadError } = await this.supabase.client.storage
       .from(storageBucket)
       .upload(path, file.buffer, {
