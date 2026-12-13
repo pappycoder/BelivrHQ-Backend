@@ -5231,6 +5231,10 @@ export function renderGuidePage(baseUrl: string, swaggerUrl: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BelivrHQ API: Developer Guide</title>
   <style>
+    @font-face { font-family:Inter; src:url('https://www.belivrhq.com/fonts/brand/inter-variable.woff2') format('woff2'); font-weight:100 900; font-display:swap; }
+    @font-face { font-family:'Inter Tight'; src:url('https://www.belivrhq.com/fonts/brand/inter-tight-variable.woff2') format('woff2'); font-weight:100 900; font-display:swap; }
+    h1,h2,h3,h4,h5,h6 { font-family:'Inter Tight',Inter,sans-serif; }
+
     :root {
       --bg-primary: #0b1120;
       --bg-secondary: #0f172a;
