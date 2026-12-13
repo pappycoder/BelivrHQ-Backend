@@ -171,6 +171,8 @@ function fake(options = {}) {
       output = JSON.stringify({
         id: options.wrongCandidate ? 'dpl_other' : 'dpl_candidate',
         readyState: options.buildFailure ? 'ERROR' : 'READY',
+        errorCode: options.buildErrorCode,
+        errorMessage: 'synthetic-secret-do-not-log',
         projectId: options.wrongProject ? 'prj_other' : 'prj_YRk2tzdbC5c5K9cUpjNMvHzN58YU',
         target: options.preview ? null : 'production',
         meta: {
@@ -435,13 +437,17 @@ test('a failed CLI wait can continue only for a verified READY candidate', async
   assert.equal(promotions(calls).length, 1);
 });
 
-test('failed build diagnostics identify the deployment and state without raw logs', async () => {
-  const { run, calls } = fake({ buildFailure: true });
-  await assert.rejects(
-    prepare(env, run, async () => {}),
-    /ERROR; dpl_candidate/,
-  );
-  assert.equal(promotions(calls).length, 0);
+test('failed build diagnostics identify the deployment and safe code without raw logs', async () => {
+  for (const value of ['FUNCTION_PATTERN_NOT_FOUND', 'secret-value-should-not-log']) {
+    const { run, calls } = fake({ buildFailure: true, buildErrorCode: value });
+    await assert.rejects(prepare(env, run, async () => {}), error => {
+      assert.match(error.message, /ERROR; dpl_candidate/);
+      assert.match(error.message, value === 'FUNCTION_PATTERN_NOT_FOUND' ? /FUNCTION_PATTERN_NOT_FOUND/ : /UNCLASSIFIED_BUILD_FAILURE/);
+      assert.doesNotMatch(error.message, /secret-value|synthetic-secret/);
+      return true;
+    });
+    assert.equal(promotions(calls).length, 0);
+  }
 });
 
 test('Vercel credentials use only the child environment and never curl argv', async () => {

@@ -9,7 +9,7 @@
     "NODE_OPTIONS": "--experimental-require-module"
   },
   "functions": {
-    "src/main.ts": {
+    "**": {
       "maxDuration": 300
     }
   },

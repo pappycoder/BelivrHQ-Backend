@@ -83,5 +83,5 @@ test('native cron uses two daily Hobby-compatible calls and a bounded function d
     '/api/v1/jobs/billing/renewals',
   ]);
   for (const row of config.crons) assert.match(row.schedule, /^\d{1,2} \d{1,2} \* \* \*$/);
-  assert.equal(config.functions['src/main.ts'].maxDuration, 300);
+  assert.equal(config.functions['**'].maxDuration, 300);
 });

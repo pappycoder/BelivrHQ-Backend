@@ -300,8 +300,11 @@ async function prepare(env, runner = spawnSync, wait = delay) {
       )
         ? info.readyState
         : 'UNKNOWN';
+      const code = /^[A-Z][A-Z0-9_]{0,79}$/.test(info.errorCode || '')
+        ? info.errorCode
+        : 'UNCLASSIFIED_BUILD_FAILURE';
       throw new ReleaseError(
-        `Candidate did not become ready (${state}; ${candidate.id}). Check its Vercel build logs; promotion refused.`,
+        `Candidate did not become ready (${state}; ${candidate.id}; ${code}). Check its Vercel build logs; promotion refused.`,
       );
     }
     // READY still has to pass every identity and application readiness check below.
