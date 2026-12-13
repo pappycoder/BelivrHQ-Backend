@@ -81,7 +81,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (
       code.startsWith('PLAN_') &&
-      /^\/(?:api\/v1\/)?(?:forms|intake)\/public(?:\/|$)/.test(request.url.split('?')[0])
+      /^\/(?:api\/v1\/)?(?:forms|intake)\/public(?:\/|$)/i.test(request.url.split('?')[0])
     ) {
       errorResponse.error.code = 'SUBMISSIONS_UNAVAILABLE';
       errorResponse.error.message =

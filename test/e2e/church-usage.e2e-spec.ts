@@ -226,6 +226,28 @@ describe('Church-wide retained-record and monthly quotas', () => {
     await pool.query('DELETE FROM church_upload_reservations WHERE church_id=$1', [id]);
     expect(await used(id, 'storage')).toBe(0);
   });
+  it('retains direct upload capacity across publication and deletion until the signed URL expires', async () => {
+    const id = await church();
+    await allowance(id, 'storage', 100);
+    const assetId = randomUUID();
+    await pool.query(
+      "INSERT INTO church_upload_reservations(id,church_id,bytes,bucket,path,expires_at) VALUES($1,$2,60,'test','test',now()+interval '3 hours')",
+      [assetId, id],
+    );
+    await create('media_assets', id, { id: assetId, size_bytes: 20 });
+    expect(await used(id, 'storage')).toBe(60);
+    await pool.query('DELETE FROM media_assets WHERE id=$1', [assetId]);
+    expect(await used(id, 'storage')).toBe(60);
+    await expect(
+      pool.query(
+        "INSERT INTO church_upload_reservations(id,church_id,bytes,bucket,path,expires_at) VALUES($1,$2,60,'test','test2',now()+interval '3 hours')",
+        [randomUUID(), id],
+      ),
+    ).rejects.toThrow('PLAN_LIMIT_REACHED:storage');
+    await create('media_assets', id, { id: assetId, size_bytes: 20 });
+    await pool.query('DELETE FROM church_upload_reservations WHERE id=$1', [assetId]);
+    expect(await used(id, 'storage')).toBe(20);
+  });
   it('does not double count retries, refund monthly deletes, or reset usage on upgrade', async () => {
     const id = await church();
     await allowance(id, 'email_sends', 1);

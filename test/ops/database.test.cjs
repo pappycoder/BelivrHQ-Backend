@@ -192,7 +192,7 @@ process.exit(result.status??1);
       authMode: 'new',
       authId: '',
     };
-    let churchAdmin, superAdmin, snapshot;
+    let churchAdmin, superAdmin, snapshot, expectedProfiles;
     try {
       await t.test('seed reference grants only in the selected test database', async () => {
         const result = await run(path.join(root, 'node_modules/.bin/ts-node'), [
@@ -201,7 +201,7 @@ process.exit(result.status??1);
           'prisma/seed-permissions.ts',
         ]);
         assert.equal(result.code, 0, result.stderr);
-        assert.equal(await db.role.count(), 9);
+        assert.equal(await db.role.count(), 10);
         await db.$executeRawUnsafe('CREATE SCHEMA IF NOT EXISTS auth');
         await db.$executeRawUnsafe(
           'CREATE TABLE IF NOT EXISTS auth.console_sentinel (id text PRIMARY KEY)',
@@ -310,6 +310,7 @@ process.exit(result.status??1);
             email_confirm: true,
           });
           const before = createdCount;
+          const profilesBefore = await db.profile.count();
           await backend.provisionAdmin(db, auth, {
             ...base,
             role: 'church_admin',
@@ -321,7 +322,8 @@ process.exit(result.status??1);
             churchId: churchAdmin.church_id,
           });
           assert.equal(createdCount, before);
-          assert.equal(await db.profile.count(), 3);
+          expectedProfiles = profilesBefore + 1;
+          assert.equal(await db.profile.count(), expectedProfiles);
         },
       );
       await t.test(
@@ -332,7 +334,7 @@ process.exit(result.status??1);
           );
           try {
             await assert.rejects(backend.clearDatabase(db), /Unmanaged tables/);
-            assert.equal(await db.profile.count(), 3);
+            assert.equal(await db.profile.count(), expectedProfiles);
           } finally {
             await db.$executeRawUnsafe('DROP TABLE public.console_external');
           }
@@ -392,7 +394,7 @@ process.exit(result.status??1);
           ),
           /pg_dump|Backup\/destructive action was refused/,
         );
-        assert.equal(await db.profile.count(), 3);
+        assert.equal(await db.profile.count(), expectedProfiles);
       });
       await t.test(
         'internal clear utility preserves migration journal and auth schema',
@@ -419,8 +421,8 @@ process.exit(result.status??1);
             core.confirmation('db-restore', env),
             snapshot,
           ]);
-          assert.equal(await db.profile.count(), 3);
-          assert.equal(await db.role.count(), 9);
+          assert.equal(await db.profile.count(), expectedProfiles);
+          assert.equal(await db.role.count(), 10);
           const denied = await db.$queryRawUnsafe(
             "SELECT has_function_privilege('anon', 'public.console_acl_probe()', 'EXECUTE') AS allowed",
           );

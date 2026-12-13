@@ -146,7 +146,10 @@ export class MediaService {
     const stale = await this.prisma.$queryRaw<{ id: string; bucket: string; path: string }[]>`
       SELECT id,bucket,path FROM church_upload_reservations WHERE church_id=${churchId} AND expires_at<CURRENT_TIMESTAMP LIMIT 20`;
     for (const item of stale) {
-      const { error } = await this.supabase.client.storage.from(item.bucket).remove([item.path]);
+      const published = await this.prisma.mediaAsset.findUnique({ where: { id: item.id } });
+      const { error } = published
+        ? { error: null }
+        : await this.supabase.client.storage.from(item.bucket).remove([item.path]);
       if (!error)
         await this.prisma
           .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${item.id} AND church_id=${churchId}`;
@@ -156,9 +159,15 @@ export class MediaService {
       VALUES(${id},${churchId},${bytes},${bucket},${path},CURRENT_TIMESTAMP+interval '3 hours')`;
   }
 
-  private async abandonUpload(id: string, churchId: string, bucket: string, path: string) {
+  private async abandonUpload(
+    id: string,
+    churchId: string,
+    bucket: string,
+    path: string,
+    retain = false,
+  ) {
     const { error } = await this.supabase.client.storage.from(bucket).remove([path]);
-    if (!error)
+    if (!error && !retain)
       await this.prisma
         .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${id} AND church_id=${churchId}`;
   }
@@ -169,8 +178,15 @@ export class MediaService {
         await tx.$queryRaw`SELECT id FROM churches WHERE id=${data.church_id} FOR UPDATE`;
         const existing = await tx.mediaAsset.findUnique({ where: { id: data.id } });
         if (existing) return existing;
-        const released =
-          await tx.$executeRaw`DELETE FROM church_upload_reservations WHERE id=${data.id} AND church_id=${data.church_id}`;
+        // Direct upload tokens remain valid after completion. Retain the maximum
+        // capacity until expiry, including when the published asset is removed.
+        const released = upsert
+          ? (
+              await tx.$queryRaw<
+                { id: string }[]
+              >`SELECT id FROM church_upload_reservations WHERE id=${data.id} AND church_id=${data.church_id} FOR UPDATE`
+            ).length
+          : await tx.$executeRaw`DELETE FROM church_upload_reservations WHERE id=${data.id} AND church_id=${data.church_id}`;
         if (released !== 1)
           throw new BadRequestException(
             'Upload reservation is missing. Please start the upload again.',
@@ -185,6 +201,7 @@ export class MediaService {
         data.church_id,
         String(data.storage_bucket),
         String(data.storage_path),
+        upsert,
       );
       throw error;
     }
@@ -249,7 +266,7 @@ export class MediaService {
         expires: Date.now() + 60 * 60 * 1000,
       }),
     ).toString('base64url');
-    await this.reserveUpload(assetId, churchId, dto.size, bucket, path);
+    await this.reserveUpload(assetId, churchId, MAX_FILE_SIZE_BYTES, bucket, path);
     const { data, error } = await this.supabase.client.storage
       .from(bucket)
       .createSignedUploadUrl(path, { upsert: false });
@@ -327,8 +344,10 @@ export class MediaService {
     if (
       Number(data.size ?? data.metadata?.size) !== grant.size ||
       (data.contentType ?? data.metadata?.mimetype) !== grant.contentType
-    )
+    ) {
+      await this.abandonUpload(grant.assetId, churchId, grant.bucket, grant.path, true);
       throw new BadRequestException('The uploaded file does not match its authorized type or size');
+    }
     const url = `${this.config.get<string>('WEB_URL', 'http://localhost:3000')}/api/backend/media/files/${grant.assetId}`;
     // Upsert makes a retried completion safe if the prior response was lost.
     const asset = await this.saveReservedAsset(
@@ -856,6 +875,7 @@ export class MediaService {
             throw new InternalServerErrorException('Unable to verify private storage');
           const { error: createError } = await this.supabase.client.storage.createBucket(bucket, {
             public: false,
+            fileSizeLimit: MAX_FILE_SIZE_BYTES,
           });
           if (createError) {
             // A parallel instance may have just created it; verify rather than assume.
@@ -867,6 +887,18 @@ export class MediaService {
           throw new InternalServerErrorException(
             'Restricted media requires a private storage bucket',
           );
+        const verified = error ? await this.supabase.client.storage.getBucket(bucket) : { data };
+        if (('error' in verified && verified.error) || verified.data?.public !== false)
+          throw new InternalServerErrorException('Private storage is unavailable');
+        const limit = Number(verified.data?.file_size_limit);
+        if (!Number.isFinite(limit) || limit <= 0 || limit > MAX_FILE_SIZE_BYTES) {
+          const { error: limitError } = await this.supabase.client.storage.updateBucket(bucket, {
+            public: false,
+            fileSizeLimit: MAX_FILE_SIZE_BYTES,
+          });
+          if (limitError)
+            throw new InternalServerErrorException('Unable to enforce storage upload limit');
+        }
       })().catch((error) => {
         this.privateBucketReady = undefined;
         throw error;

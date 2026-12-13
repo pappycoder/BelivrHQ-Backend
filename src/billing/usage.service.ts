@@ -87,7 +87,7 @@ export class UsageService {
         }
         const reserved = await tx.$queryRaw<
           { bytes: bigint }[]
-        >`SELECT COALESCE(sum(bytes),0) AS bytes FROM church_upload_reservations WHERE church_id=${churchId}`;
+        >`SELECT COALESCE(sum(greatest(r.bytes-COALESCE(a.size_bytes,0),0)),0) AS bytes FROM church_upload_reservations r LEFT JOIN media_assets a ON a.id=r.id WHERE r.church_id=${churchId}`;
         return {
           plan: entitlement.plan,
           active: entitlement.active,
