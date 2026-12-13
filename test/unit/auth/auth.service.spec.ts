@@ -191,7 +191,7 @@ describe('AuthService', () => {
     // Published web payload: independent of the API constant so version drift fails here.
     const publishedWebAcceptance = {
       termsAccepted: true,
-      acceptedTermsVersion: '2026-12-01',
+      acceptedTermsVersion: '2026-12-13',
     } as const;
     const validDto: RegisterDto = {
       email: 'pastor@gracecommunity.com',

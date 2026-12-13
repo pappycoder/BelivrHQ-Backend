@@ -1,0 +1,2 @@
+ALTER TABLE church_upload_reservations ADD COLUMN requested_by TEXT;
+CREATE INDEX church_upload_reservations_requester ON church_upload_reservations(church_id,requested_by,expires_at);

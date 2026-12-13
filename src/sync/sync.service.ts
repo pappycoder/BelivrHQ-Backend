@@ -1,3 +1,4 @@
+import { subscriptionError } from '../billing/plan-errors';
 import { assertPlanFeature } from '../billing/entitlements';
 /**
  * @file sync.service.ts
@@ -38,6 +39,7 @@ import { CreateLifeEventDto } from '../pastoral/dto/create-life-event.dto';
 import { Prisma } from '@prisma/client';
 
 interface SyncResult {
+  errors?: { entityId: string; code: string; message: string }[];
   accepted: number;
   rejected: number;
   conflicts: string[];
@@ -251,6 +253,7 @@ export class SyncService {
     let accepted = 0;
     let rejected = 0;
     const conflicts: string[] = [];
+    const errors: NonNullable<SyncResult['errors']> = [];
 
     for (const change of changes) {
       try {
@@ -336,6 +339,9 @@ export class SyncService {
           accepted++;
           continue;
         }
+        const quota = subscriptionError(err);
+        if (quota)
+          errors.push({ entityId: change.entityId, code: quota.code, message: quota.message });
         this.logger.error(
           `Failed to process sync change ${change.entity}/${change.entityId}: ${(err as Error).message}`,
         );
@@ -356,7 +362,7 @@ export class SyncService {
       `Sync push: ${accepted} accepted, ${rejected} rejected, ${conflicts.length} conflicts`,
     );
 
-    return { accepted, rejected, conflicts };
+    return { accepted, rejected, conflicts, ...(errors.length ? { errors } : {}) };
   }
 
   /**

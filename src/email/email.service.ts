@@ -111,22 +111,26 @@ export class EmailService {
       ? [sender.first_name, sender.last_name].filter(Boolean).join(' ').trim()
       : undefined;
 
-    const message = await this.prisma.emailMessage.create({
-      data: {
-        church_id: churchId,
-        sender_id: senderId,
-        sender_name: senderName || null,
-        subject: dto.subject,
-        body: dto.body,
-        reply_to_id: dto.replyToId ?? null,
-      },
-    });
+    const message = await this.prisma.$transaction(async (tx) => {
+      const message = await tx.emailMessage.create({
+        data: {
+          church_id: churchId,
+          sender_id: senderId,
+          sender_name: senderName || null,
+          subject: dto.subject,
+          body: dto.body,
+          reply_to_id: dto.replyToId ?? null,
+        },
+      });
 
-    await this.prisma.emailRecipient.createMany({
-      data: recipients.map((r) => ({
-        message_id: message.id,
-        profile_id: r.id,
-      })),
+      await tx.emailRecipient.createMany({
+        data: recipients.map((r) => ({
+          message_id: message.id,
+          profile_id: r.id,
+        })),
+      });
+
+      return message;
     });
 
     await this.audit.log({

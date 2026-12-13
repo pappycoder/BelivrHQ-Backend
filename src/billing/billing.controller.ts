@@ -15,6 +15,7 @@ import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { AuthenticatedRequest } from '../common/decorators/current-user.decorator';
+import { UsageService } from './usage.service';
 import { BillingService } from './billing.service';
 import {
   CheckoutDto,
@@ -28,11 +29,25 @@ import { RateLimit } from '../common/guards/rate-limit.guard';
 @Controller('billing')
 @UseGuards(JwtAuthGuard, BillingAdminGuard)
 export class BillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly usage: UsageService,
+  ) {}
+  @Get('usage')
+  @RequirePermissions('billing:read')
+  usageStatus(@Req() req: AuthenticatedRequest) {
+    return this.usage.status(req.profile!.church_id);
+  }
   @Get('subscription')
   @RequirePermissions('billing:read')
   status(@Req() req: AuthenticatedRequest) {
     return this.billing.status(req.profile!.church_id);
+  }
+  @Post('renewal/cancel')
+  @HttpCode(200)
+  @RequirePermissions('billing:update')
+  cancelRenewal(@Req() req: AuthenticatedRequest) {
+    return this.billing.cancelAutomaticRenewal(req.profile!.church_id);
   }
   @Post('quote')
   @RequirePermissions('billing:read')

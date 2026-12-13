@@ -25,6 +25,7 @@ export interface PaymentInitializeResult {
  * Result of verifying a payment with a gateway.
  */
 export interface PaymentVerifyResult {
+  card?: { token: string; brand: string; last4: string; expiry: string };
   providerTransactionId?: string;
   providerReference?: string;
   currency?: string;

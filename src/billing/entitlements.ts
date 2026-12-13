@@ -34,7 +34,7 @@ export function entitlementsFromSubscription(subscription: PlatformSubscription 
   const plan = (readOnly ? (previous?.plan ?? original?.plan) : subscription?.plan) ?? 'essentials';
   const agreement = subscription?.enterprise_limits as Record<string, unknown> | null;
   const enterpriseLimit = (key: string) =>
-    Number.isSafeInteger(agreement?.[key]) && Number(agreement?.[key]) >= 0
+    Number.isSafeInteger(agreement?.[key]) && Number(agreement?.[key]) >= -1
       ? Number(agreement?.[key])
       : 0;
   const limits =
@@ -96,7 +96,7 @@ export async function assertPlanFeature(
     throw new ForbiddenException({
       code: 'PLAN_FEATURE_REQUIRED',
       message:
-        'This feature is not available on your church subscription. Contact your church administrator.',
+        'This feature is not included in your church subscription. Upgrade your plan to access it.',
       details: { feature },
     });
 }

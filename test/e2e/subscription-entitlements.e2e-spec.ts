@@ -80,10 +80,8 @@ describe('Subscription database enforcement', () => {
     const record = (await pool.query('SELECT id FROM members WHERE church_id=$1 LIMIT 1', [id]))
       .rows[0].id;
     await pool.query('UPDATE members SET archived_at=now() WHERE id=$1', [record]);
-    await member(id);
-    await expect(
-      pool.query('UPDATE members SET archived_at=NULL WHERE id=$1', [record]),
-    ).rejects.toThrow('PLAN_LIMIT_REACHED:members');
+    await expect(member(id)).rejects.toThrow('PLAN_LIMIT_REACHED:members');
+    await pool.query('UPDATE members SET archived_at=NULL WHERE id=$1', [record]);
   });
   it('reserves seats before invitation, finalizes without double counting and checks reactivation', async () => {
     const id = await church();
@@ -104,13 +102,11 @@ describe('Subscription database enforcement', () => {
       "UPDATE profiles SET status='inactive' WHERE church_id=$1 AND email='new@example.test'",
       [id],
     );
-    await profile('replacement@example.test');
-    await expect(
-      pool.query(
-        "UPDATE profiles SET status='active' WHERE church_id=$1 AND email='new@example.test'",
-        [id],
-      ),
-    ).rejects.toThrow('PLAN_LIMIT_REACHED:staff');
+    await expect(profile('replacement@example.test')).rejects.toThrow('PLAN_LIMIT_REACHED:staff');
+    await pool.query(
+      "UPDATE profiles SET status='active' WHERE church_id=$1 AND email='new@example.test'",
+      [id],
+    );
   });
   it('counts HQ as a location and keeps historic feature data on downgrade', async () => {
     const id = await church('community');
@@ -213,59 +209,66 @@ describe('Subscription database enforcement', () => {
       await prisma.$disconnect();
     }
   });
-  it('preserves accepted payment facts and paid ticket settlement after expiry without allowing new giving', async () => {
-    const id = await church('network');
-    const person = randomUUID(),
-      event = randomUUID(),
-      transaction = randomUUID(),
-      registration = randomUUID(),
-      account = randomUUID(),
-      recurring = randomUUID();
-    await pool.query(
-      "INSERT INTO members(id,church_id,first_name,last_name,updated_at) VALUES ($1,$2,'A','B',now())",
-      [person, id],
-    );
-    await pool.query(
-      "INSERT INTO events(id,church_id,title,start_date,is_free,updated_at) VALUES ($1,$2,'Paid',now(),false,now())",
-      [event, id],
-    );
-    await pool.query(
-      'INSERT INTO transactions(id,church_id,amount,payment_reference,updated_at) VALUES ($1,$2,100,$1,now())',
-      [transaction, id],
-    );
-    await pool.query(
-      'INSERT INTO event_registrations(id,church_id,event_id,member_id,payment_reference,transaction_id) VALUES ($1,$2,$3,$4,$5,$5)',
-      [registration, id, event, person, transaction],
-    );
-    await pool.query(
-      "INSERT INTO integration_accounts(id,church_id,provider,label,ciphertext) VALUES ($1,$2,'paystack','Test','encrypted')",
-      [account, id],
-    );
-    await pool.query(
-      "INSERT INTO recurring_giving(id,church_id,member_id,category_id,integration_account_id,amount,frequency,authorization_code,updated_at) VALUES ($1,$2,$3,'category',$4,100,'monthly','existing-authorization',now())",
-      [recurring, id, person, account],
-    );
-    await pool.query(
-      "UPDATE platform_subscriptions SET paid_until=now()-interval '1 day' WHERE church_id=$1",
-      [id],
-    );
-    await pool.query("UPDATE transactions SET status='success' WHERE id=$1", [transaction]);
-    await pool.query("UPDATE event_registrations SET payment_status='paid' WHERE id=$1", [
-      registration,
-    ]);
-    await pool.query(
-      "INSERT INTO tickets(id,event_id,code,member_id,registration_id,status,price_paid,transaction_id,payment_reference) VALUES ($1,$2,$1,$3,$4,'paid',100,$5,$5)",
-      [randomUUID(), event, person, registration, transaction],
-    );
-    await pool.query(
-      "INSERT INTO transactions(id,church_id,integration_account_id,amount,status,metadata,updated_at) VALUES ($1,$2,$3,100,'success',jsonb_build_object('recurring_giving_id',$4::text),now())",
-      [randomUUID(), id, account, recurring],
-    );
-    await expect(
-      pool.query(
-        'INSERT INTO transactions(id,church_id,amount,updated_at) VALUES ($1,$2,100,now())',
-        [randomUUID(), id],
-      ),
-    ).rejects.toThrow('PLAN_FEATURE_REQUIRED:giving');
-  });
+  it.each(['expired', 'downgraded'])(
+    'preserves accepted payment facts and paid ticket settlement when %s',
+    async (transition) => {
+      const id = await church('network');
+      const person = randomUUID(),
+        event = randomUUID(),
+        transaction = randomUUID(),
+        registration = randomUUID(),
+        account = randomUUID(),
+        recurring = randomUUID();
+      await pool.query(
+        "INSERT INTO members(id,church_id,first_name,last_name,updated_at) VALUES ($1,$2,'A','B',now())",
+        [person, id],
+      );
+      await pool.query(
+        "INSERT INTO events(id,church_id,title,start_date,is_free,updated_at) VALUES ($1,$2,'Paid',now(),false,now())",
+        [event, id],
+      );
+      await pool.query(
+        'INSERT INTO transactions(id,church_id,amount,payment_reference,updated_at) VALUES ($1,$2,100,$1,now())',
+        [transaction, id],
+      );
+      await pool.query(
+        'INSERT INTO event_registrations(id,church_id,event_id,member_id,payment_reference,transaction_id) VALUES ($1,$2,$3,$4,$5,$5)',
+        [registration, id, event, person, transaction],
+      );
+      await pool.query(
+        "INSERT INTO integration_accounts(id,church_id,provider,label,ciphertext) VALUES ($1,$2,'paystack','Test','encrypted')",
+        [account, id],
+      );
+      await pool.query(
+        "INSERT INTO recurring_giving(id,church_id,member_id,category_id,integration_account_id,amount,frequency,authorization_code,updated_at) VALUES ($1,$2,$3,'category',$4,100,'monthly','existing-authorization',now())",
+        [recurring, id, person, account],
+      );
+      await pool.query(
+        transition === 'expired'
+          ? "UPDATE platform_subscriptions SET paid_until=now()-interval '1 day' WHERE church_id=$1"
+          : "UPDATE platform_subscriptions SET plan='community' WHERE church_id=$1",
+        [id],
+      );
+      await pool.query("UPDATE transactions SET status='success' WHERE id=$1", [transaction]);
+      await pool.query("UPDATE event_registrations SET payment_status='paid' WHERE id=$1", [
+        registration,
+      ]);
+      await pool.query(
+        "INSERT INTO tickets(id,event_id,code,member_id,registration_id,status,price_paid,transaction_id,payment_reference) VALUES ($1,$2,$1,$3,$4,'paid',100,$5,$5)",
+        [randomUUID(), event, person, registration, transaction],
+      );
+      await pool.query(
+        "INSERT INTO transactions(id,church_id,integration_account_id,amount,status,metadata,updated_at) VALUES ($1,$2,$3,100,'success',jsonb_build_object('recurring_giving_id',$4::text),now())",
+        [randomUUID(), id, account, recurring],
+      );
+      if (transition === 'expired') {
+        await expect(
+          pool.query(
+            'INSERT INTO transactions(id,church_id,amount,updated_at) VALUES ($1,$2,100,now())',
+            [randomUUID(), id],
+          ),
+        ).rejects.toThrow('PLAN_FEATURE_REQUIRED:giving');
+      }
+    },
+  );
 });

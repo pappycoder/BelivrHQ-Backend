@@ -1,3 +1,8 @@
+import { BillingJobGuard } from './billing-job.guard';
+import { BillingJobsController } from './billing-jobs.controller';
+import { BillingJobsService } from './billing-jobs.service';
+import { AutomaticRenewalService } from './automatic-renewal.service';
+import { UsageService } from './usage.service';
 import { RegistrationBillingController } from './registration-billing.controller';
 import { GivingModule } from '../giving/giving.module';
 import { CompanyEmailModule } from '../company-email/company-email.module';
@@ -17,12 +22,17 @@ import { FlutterwaveService } from '../giving/services/flutterwave.service';
 @Module({
   imports: [AuthModule, CompanyEmailModule, GivingModule],
   controllers: [
+    BillingJobsController,
     RegistrationBillingController,
     BillingController,
     BillingWebhookController,
     SubscriptionPricingController,
   ],
   providers: [
+    BillingJobsService,
+    BillingJobGuard,
+    AutomaticRenewalService,
+    UsageService,
     SubscriptionPricingService,
     PaymentReconciliationService,
     BillingAdminGuard,

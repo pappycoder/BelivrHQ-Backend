@@ -1,3 +1,4 @@
+import { subscriptionError } from '../billing/plan-errors';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ImportVisitorDto } from './dto/import-visitor.dto';
@@ -149,7 +150,9 @@ export class VisitorsService {
       } catch (cause) {
         errors.push({
           row: index + 1,
-          message: cause instanceof Error ? cause.message : 'Invalid visitor data',
+          message:
+            subscriptionError(cause)?.message ??
+            (cause instanceof Error ? cause.message : 'Invalid visitor data'),
         });
       }
     }

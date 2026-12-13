@@ -32,6 +32,7 @@ describe('Platform subscriptions', () => {
   };
   beforeEach(() => {
     prisma = {
+      billingMandate: { findUnique: jest.fn().mockResolvedValue(null) },
       member: { count: jest.fn().mockResolvedValue(25) },
       profile: { count: jest.fn().mockResolvedValue(1) },
       branch: { count: jest.fn().mockResolvedValue(1) },
@@ -673,7 +674,7 @@ describe('Platform subscriptions', () => {
           'admin@example.org',
           prices[cycle],
           expect.stringMatching(/^BHQSUB_[a-f0-9]{32}$/),
-          { purpose: 'belivrhq_subscription', churchId: 'church-a' },
+          { purpose: 'belivrhq_subscription', churchId: 'church-a', autoRenew: false },
           {
             callbackUrl: 'https://belivrhq.example/subscription?payment_window=1',
             currency: 'USD',

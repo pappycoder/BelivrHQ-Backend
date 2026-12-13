@@ -7,5 +7,17 @@
   "buildCommand": "npm run build",
   "env": {
     "NODE_OPTIONS": "--experimental-require-module"
-  }
+  },
+  "framework": "nestjs",
+  "fluid": true,
+  "crons": [
+    {
+      "path": "/api/v1/jobs/billing/renewals",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/v1/jobs/billing/reconciliation",
+      "schedule": "0 2 * * *"
+    }
+  ]
 }

@@ -13,6 +13,7 @@ import { featureForMediaFolder } from '../billing/feature-policy';
 
 import {
   Injectable,
+  ConflictException,
   ForbiddenException,
   StreamableFile,
   Logger,
@@ -134,6 +135,98 @@ export class MediaService {
       .digest('base64url');
   }
 
+  /** Reserve physical bytes before any external upload URL or request is issued. */
+  private async reserveUpload(
+    id: string,
+    churchId: string,
+    bytes: number,
+    bucket: string,
+    path: string,
+    requestedBy?: string,
+  ) {
+    // A signed URL may remain usable for two hours. Never release its reservation early.
+    const stale = await this.prisma.$queryRaw<{ id: string; bucket: string; path: string }[]>`
+      SELECT id,bucket,path FROM church_upload_reservations WHERE church_id=${churchId} AND expires_at<CURRENT_TIMESTAMP LIMIT 20`;
+    for (const item of stale) {
+      const published = await this.prisma.mediaAsset.findUnique({ where: { id: item.id } });
+      const { error } = published
+        ? { error: null }
+        : await this.supabase.client.storage.from(item.bucket).remove([item.path]);
+      if (!error)
+        await this.prisma
+          .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${item.id} AND church_id=${churchId}`;
+    }
+    const insert = (
+      tx: Prisma.TransactionClient,
+    ) => tx.$executeRaw`INSERT INTO church_upload_reservations(id,church_id,bytes,bucket,path,expires_at,requested_by)
+      VALUES(${id},${churchId},${bytes},${bucket},${path},CURRENT_TIMESTAMP+interval '3 hours',${requestedBy ?? null})`;
+    if (!requestedBy) return insert(this.prisma);
+    // Serialize preparation across instances; completed uploads retain physical
+    // capacity but must not prevent this user from uploading another file.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM churches WHERE id=${churchId} FOR UPDATE`;
+      const pending = await tx.$queryRaw<{ id: string }[]>`
+        SELECT r.id FROM church_upload_reservations r
+        WHERE r.church_id=${churchId} AND r.requested_by=${requestedBy}
+        AND r.expires_at>CURRENT_TIMESTAMP
+        AND NOT EXISTS(SELECT 1 FROM media_assets a WHERE a.id=r.id)
+        LIMIT 1`;
+      if (pending.length)
+        throw new ConflictException(
+          'An upload is already in progress. Complete it before starting another upload.',
+        );
+      return insert(tx);
+    });
+  }
+
+  private async abandonUpload(
+    id: string,
+    churchId: string,
+    bucket: string,
+    path: string,
+    retain = false,
+  ) {
+    const { error } = await this.supabase.client.storage.from(bucket).remove([path]);
+    if (!error && !retain)
+      await this.prisma
+        .$executeRaw`DELETE FROM church_upload_reservations WHERE id=${id} AND church_id=${churchId}`;
+  }
+
+  private async saveReservedAsset(data: Prisma.MediaAssetUncheckedCreateInput, upsert = false) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM churches WHERE id=${data.church_id} FOR UPDATE`;
+        const existing = await tx.mediaAsset.findUnique({ where: { id: data.id } });
+        if (existing) return existing;
+        // Direct upload tokens remain valid after completion. Retain the maximum
+        // capacity until expiry, including when the published asset is removed.
+        const released = upsert
+          ? (
+              await tx.$queryRaw<
+                { id: string }[]
+              >`SELECT id FROM church_upload_reservations WHERE id=${data.id} AND church_id=${data.church_id} FOR UPDATE`
+            ).length
+          : await tx.$executeRaw`DELETE FROM church_upload_reservations WHERE id=${data.id} AND church_id=${data.church_id}`;
+        if (released !== 1)
+          throw new BadRequestException(
+            'Upload reservation is missing. Please start the upload again.',
+          );
+        return upsert
+          ? tx.mediaAsset.upsert({ where: { id: data.id }, update: {}, create: data })
+          : tx.mediaAsset.create({ data });
+      });
+    } catch (error) {
+      await this.abandonUpload(
+        String(data.id),
+        data.church_id,
+        String(data.storage_bucket),
+        String(data.storage_path),
+        upsert,
+      );
+      throw error;
+    }
+  }
+
   async prepareDirectUpload(
     dto: DirectUploadDto,
     churchId: string,
@@ -193,11 +286,14 @@ export class MediaService {
         expires: Date.now() + 60 * 60 * 1000,
       }),
     ).toString('base64url');
+    await this.reserveUpload(assetId, churchId, MAX_FILE_SIZE_BYTES, bucket, path, userId);
     const { data, error } = await this.supabase.client.storage
       .from(bucket)
       .createSignedUploadUrl(path, { upsert: false });
-    if (error || !data?.signedUrl)
+    if (error || !data?.signedUrl) {
+      await this.abandonUpload(assetId, churchId, bucket, path);
       throw new InternalServerErrorException('Unable to authorize storage upload');
+    }
     return { uploadUrl: data.signedUrl, ticket: `${payload}.${this.signUpload(payload)}` };
   }
 
@@ -268,14 +364,14 @@ export class MediaService {
     if (
       Number(data.size ?? data.metadata?.size) !== grant.size ||
       (data.contentType ?? data.metadata?.mimetype) !== grant.contentType
-    )
+    ) {
+      await this.abandonUpload(grant.assetId, churchId, grant.bucket, grant.path, true);
       throw new BadRequestException('The uploaded file does not match its authorized type or size');
+    }
     const url = `${this.config.get<string>('WEB_URL', 'http://localhost:3000')}/api/backend/media/files/${grant.assetId}`;
     // Upsert makes a retried completion safe if the prior response was lost.
-    const asset = await this.prisma.mediaAsset.upsert({
-      where: { id: grant.assetId },
-      update: {},
-      create: {
+    const asset = await this.saveReservedAsset(
+      {
         id: grant.assetId,
         church_id: churchId,
         branch_id: grant.branchId,
@@ -289,7 +385,8 @@ export class MediaService {
         size_bytes: grant.size,
         permissions: 'members',
       },
-    });
+      true,
+    );
     await this.audit.log({
       userId,
       churchId,
@@ -342,14 +439,23 @@ export class MediaService {
     const filename = `${randomUUID()}.${ext}`;
     const path = `${folder}/${churchId}/${filename}`;
 
-    const { error } = await this.supabase.client.storage
+    await this.reserveUpload(
+      assetId,
+      churchId,
+      optimized.buffer.length,
+      storageBucket,
+      path,
+      userId,
+    );
+    const { error: uploadError } = await this.supabase.client.storage
       .from(storageBucket)
       .upload(path, optimized.buffer, {
         contentType: 'image/webp',
         upsert: false,
       });
 
-    if (error) {
+    if (uploadError) {
+      await this.abandonUpload(assetId, churchId, storageBucket, path);
       this.logger.error('Supabase upload failed');
       throw new InternalServerErrorException('Failed to upload image');
     }
@@ -360,21 +466,19 @@ export class MediaService {
 
     const metadata = await sharp(optimized.buffer).metadata();
 
-    const asset = await this.prisma.mediaAsset.create({
-      data: {
-        id: assetId,
-        uploaded_by_user_id: userId ?? null,
-        storage_path: path,
-        storage_bucket: storageBucket,
-        church_id: churchId,
-        branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
-        filename,
-        url: assetUrl,
-        mime_type: 'image/webp',
-        size_bytes: optimized.buffer.length,
-        folder,
-        permissions: this.publicFolders.has(folder) ? 'public' : 'members',
-      },
+    const asset = await this.saveReservedAsset({
+      id: assetId,
+      uploaded_by_user_id: userId ?? null,
+      storage_path: path,
+      storage_bucket: storageBucket,
+      church_id: churchId,
+      branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
+      filename,
+      url: assetUrl,
+      mime_type: 'image/webp',
+      size_bytes: optimized.buffer.length,
+      folder,
+      permissions: this.publicFolders.has(folder) ? 'public' : 'members',
     });
 
     if (userId) {
@@ -444,14 +548,16 @@ export class MediaService {
         .trim()
         .slice(0, 200) || filename;
 
-    const { error } = await this.supabase.client.storage
+    await this.reserveUpload(assetId, churchId, file.buffer.length, storageBucket, path, userId);
+    const { error: uploadError } = await this.supabase.client.storage
       .from(storageBucket)
       .upload(path, file.buffer, {
         contentType: file.mimetype,
         upsert: false,
       });
 
-    if (error) {
+    if (uploadError) {
+      await this.abandonUpload(assetId, churchId, storageBucket, path);
       this.logger.error('Supabase upload failed');
       throw new InternalServerErrorException('Failed to upload file');
     }
@@ -460,21 +566,19 @@ export class MediaService {
       ? this.supabase.client.storage.from(storageBucket).getPublicUrl(path).data.publicUrl
       : `${this.config.get<string>('WEB_URL', 'http://localhost:3000')}/api/backend/media/files/${assetId}`;
 
-    const asset = await this.prisma.mediaAsset.create({
-      data: {
-        id: assetId,
-        uploaded_by_user_id: userId ?? null,
-        storage_path: path,
-        storage_bucket: storageBucket,
-        church_id: churchId,
-        branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
-        filename: displayName,
-        url: assetUrl,
-        mime_type: file.mimetype,
-        size_bytes: file.buffer.length,
-        folder,
-        permissions: this.publicFolders.has(folder) ? 'public' : 'members',
-      },
+    const asset = await this.saveReservedAsset({
+      id: assetId,
+      uploaded_by_user_id: userId ?? null,
+      storage_path: path,
+      storage_bucket: storageBucket,
+      church_id: churchId,
+      branch_id: scope.churchOnly ? (branchId ?? null) : (scope.branchId ?? null),
+      filename: displayName,
+      url: assetUrl,
+      mime_type: file.mimetype,
+      size_bytes: file.buffer.length,
+      folder,
+      permissions: this.publicFolders.has(folder) ? 'public' : 'members',
     });
 
     if (userId) {
@@ -798,6 +902,7 @@ export class MediaService {
             throw new InternalServerErrorException('Unable to verify private storage');
           const { error: createError } = await this.supabase.client.storage.createBucket(bucket, {
             public: false,
+            fileSizeLimit: MAX_FILE_SIZE_BYTES,
           });
           if (createError) {
             // A parallel instance may have just created it; verify rather than assume.
@@ -809,6 +914,18 @@ export class MediaService {
           throw new InternalServerErrorException(
             'Restricted media requires a private storage bucket',
           );
+        const verified = error ? await this.supabase.client.storage.getBucket(bucket) : { data };
+        if (('error' in verified && verified.error) || verified.data?.public !== false)
+          throw new InternalServerErrorException('Private storage is unavailable');
+        const limit = Number(verified.data?.file_size_limit);
+        if (!Number.isFinite(limit) || limit <= 0 || limit > MAX_FILE_SIZE_BYTES) {
+          const { error: limitError } = await this.supabase.client.storage.updateBucket(bucket, {
+            public: false,
+            fileSizeLimit: MAX_FILE_SIZE_BYTES,
+          });
+          if (limitError)
+            throw new InternalServerErrorException('Unable to enforce storage upload limit');
+        }
       })().catch((error) => {
         this.privateBucketReady = undefined;
         throw error;
