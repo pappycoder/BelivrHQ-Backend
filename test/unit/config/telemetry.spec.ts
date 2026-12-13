@@ -21,8 +21,22 @@ describe('Shared HTTP and worker telemetry privacy', () => {
         });
         const options = jest.mocked(Sentry.init).mock.calls[0][0]!;
         expect(options.environment).toBe('preview');
-        expect(options.sendDefaultPii).toBe(false);
+        expect(options.dataCollection).toEqual({
+          userInfo: false,
+          cookies: false,
+          httpHeaders: { request: false, response: false },
+          httpBodies: [],
+          urlQueryParams: false,
+          genAI: { inputs: false, outputs: false },
+          databaseQueryData: false,
+          queues: false,
+          graphQL: { document: false, variables: false },
+          stackFrameVariables: false,
+          frameContextLines: 0,
+        });
         expect(options.traceLifecycle).toBe('static');
+        expect(options.profileLifecycle).toBe('trace');
+        expect(options.profileSessionSampleRate).toBe(environment === 'production' ? 0.05 : 1.0);
         const event = {
           request: {
             headers: { Authorization: 'private' },
