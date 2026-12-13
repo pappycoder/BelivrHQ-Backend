@@ -14,8 +14,8 @@ export const PDF_COLORS = {
 const asset = (name: string) => join(__dirname, '../../assets/pdf', name);
 
 export function preparePdf(doc: PDFKit.PDFDocument): void {
-  doc.registerFont('BelivrHQSans', asset('DejaVuSans.ttf'));
-  doc.registerFont('BelivrHQSans-Bold', asset('DejaVuSans-Bold.ttf'));
+  doc.registerFont('BelivrHQSans', asset('BelivrHQPrint-Regular.ttf'));
+  doc.registerFont('BelivrHQSans-Bold', asset('BelivrHQPrint-Bold.ttf'));
   doc.font('BelivrHQSans');
 }
 
