@@ -12,7 +12,7 @@ const base = {
   VERCEL_TOKEN: 'synthetic-vercel-token',
   CRON_SECRET: 's'.repeat(64),
 };
-test('provisions only reviewed environment keys after the checked-head gate', async () => {
+test('provisions the bounded native runtime and only reviewed environment keys after the checked-head gate', async () => {
   for (const [branch, target] of [
     ['staging', 'preview'],
     ['main', 'production'],
@@ -23,7 +23,16 @@ test('provisions only reviewed environment keys after the checked-head gate', as
       { ...base, GITHUB_REF_NAME: branch },
       async (url, options) => {
         assert.ok(checked);
-        calls.push({ url, body: JSON.parse(options.body) });
+        calls.push({ url, method: options.method, body: JSON.parse(options.body) });
+        if (options.method === 'PATCH')
+          return {
+            ok: true,
+            json: async () => ({
+              id: profile.projectId,
+              accountId: profile.orgId,
+              resourceConfig: { fluid: true, functionDefaultTimeout: 300 },
+            }),
+          };
         return { ok: true, json: async () => ({ created: [] }) };
       },
       () => {
@@ -36,11 +45,17 @@ test('provisions only reviewed environment keys after the checked-head gate', as
       automaticChargesEnabled: false,
     });
     assert.ok(calls[0].url.includes(profile.projectId));
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].method, 'PATCH');
+    assert.deepEqual(calls[0].body, {
+      resourceConfig: { fluid: true, functionDefaultTimeout: 300 },
+    });
+    assert.equal(calls[1].method, 'POST');
     assert.deepEqual(
-      calls[0].body.map((row) => row.key),
+      calls[1].body.map((row) => row.key),
       ['CRON_SECRET', 'SUBSCRIPTION_AUTORENEW_ENABLED', 'FLUTTERWAVE_NOAUTH_APPROVED'],
     );
-    assert.ok(calls[0].body.every((row) => row.type === 'encrypted' && row.target[0] === target));
+    assert.ok(calls[1].body.every((row) => row.type === 'encrypted' && row.target[0] === target));
   }
 });
 test('refuses missing credentials, unreviewed projects and unapproved charging before any write', async () => {
@@ -83,5 +98,39 @@ test('native cron uses two daily Hobby-compatible calls and a bounded function d
     '/api/v1/jobs/billing/renewals',
   ]);
   for (const row of config.crons) assert.match(row.schedule, /^\d{1,2} \d{1,2} \* \* \*$/);
-  assert.equal(config.functions['**'].maxDuration, 300);
+  assert.equal(config.framework, 'nestjs');
+  assert.equal(config.fluid, true);
+  assert.equal(config.functions, undefined);
+});
+
+test('refuses unconfirmed runtime settings before provisioning secrets', async () => {
+  for (const change of [
+    { id: 'other' },
+    { accountId: 'other' },
+    { resourceConfig: { fluid: false, functionDefaultTimeout: 300 } },
+    { resourceConfig: { fluid: true, functionDefaultTimeout: 800 } },
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      () =>
+        configureBillingJobs(
+          base,
+          async () => {
+            calls++;
+            return {
+              ok: true,
+              json: async () => ({
+                id: profile.projectId,
+                accountId: profile.orgId,
+                resourceConfig: { fluid: true, functionDefaultTimeout: 300 },
+                ...change,
+              }),
+            };
+          },
+          () => {},
+        ),
+      /did not confirm/,
+    );
+    assert.equal(calls, 1);
+  }
 });
