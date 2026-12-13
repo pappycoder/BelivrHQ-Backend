@@ -63,7 +63,7 @@ export class RegistrationBillingController {
     @Body() dto: CheckoutDto,
   ) {
     const { churchId } = await this.unpaid(token);
-    return this.billing.quote(churchId, dto);
+    return this.billing.quote(churchId, { ...dto, autoRenew: true });
   }
   @Post('checkout')
   @RateLimit({ limit: 5, windowSeconds: 60 })
@@ -72,7 +72,7 @@ export class RegistrationBillingController {
     @Body() dto: CheckoutDto,
   ) {
     const { churchId, email } = await this.unpaid(token);
-    return this.billing.checkout(churchId, email, dto);
+    return this.billing.checkout(churchId, email, { ...dto, autoRenew: true });
   }
   @Post('verify')
   @HttpCode(200)

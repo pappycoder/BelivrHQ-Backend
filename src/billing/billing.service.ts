@@ -1,3 +1,12 @@
+import { verificationRefundState } from '../giving/services/verification-refund-state';
+import {
+  enrollVerifiedCard,
+  RECURRING_CONSENT_VERSION,
+  requireVerifiedCardSetup,
+  cardSetupReady,
+  recurringReady,
+  RecurringQuote,
+} from './recurring-policy';
 import { subscriptionCallback } from './subscription-callback';
 import {
   adjustmentFingerprint,
@@ -88,21 +97,20 @@ export class BillingService {
         amount: true,
         currency: true,
         checkout_url: true,
+        pricing_snapshot: true,
         created_at: true,
       },
     });
     const entitlement = await churchEntitlements(this.prisma, churchId);
     const [members, staff, locations, pendingInvitations, payments] = await Promise.all([
-      this.prisma.member.count({ where: { church_id: churchId, archived_at: null } }),
+      this.prisma.member.count({ where: { church_id: churchId } }),
       this.prisma.profile.count({
         where: {
           church_id: churchId,
-          archived_at: null,
-          status: 'active',
           NOT: { role: { isEmpty: true } },
         },
       }),
-      this.prisma.branch.count({ where: { church_id: churchId, archived_at: null } }),
+      this.prisma.branch.count({ where: { church_id: churchId } }),
       this.prisma.staffInvitationReservation.count({
         where: { church_id: churchId, expires_at: { gt: new Date() } },
       }),
@@ -129,6 +137,15 @@ export class BillingService {
       }),
     ]);
     return {
+      renewal: await this.renewalStatus(churchId),
+      trialEligible:
+        !subscription?.paid_until &&
+        !(await this.prisma.subscriptionPayment.findFirst({
+          where: { church_id: churchId, status: 'success' },
+        })) &&
+        !(await this.prisma.billingMandate.findUnique({ where: { church_id: churchId } })),
+      automaticRenewalAvailable: this.flutterwave.isConfigured() && cardSetupReady(this.config),
+      automaticChargingEnabled: recurringReady(this.config),
       baseCurrency: 'USD',
       gatewayCurrencies: {
         flutterwave: this.pricing.gatewayCurrencies('flutterwave'),
@@ -163,10 +180,151 @@ export class BillingService {
             plan: latestPayment.plan,
             cycle: latestPayment.cycle,
             amount: latestPayment.amount,
+            recurring: !!record(latestPayment.pricing_snapshot).recurring,
             currency: latestPayment.currency,
           }
         : null,
     };
+  }
+
+  async renewalStatus(churchId: string) {
+    const mandate = await this.prisma.billingMandate.findUnique({ where: { church_id: churchId } });
+    return mandate
+      ? {
+          enabled: mandate.enabled,
+          state: mandate.state,
+          nextChargeAt: mandate.next_charge_at,
+          amount: mandate.amount,
+          currency: mandate.currency,
+          card: {
+            brand: mandate.card_brand,
+            last4: mandate.card_last4,
+            expiry: mandate.card_expiry,
+          },
+          trialStartedAt: mandate.trial_started_at,
+          trialEndsAt: mandate.trial_ends_at,
+          refundState: mandate.refund_state,
+          verificationAmount: mandate.verification_amount,
+          verificationCurrency:
+            (
+              await this.prisma.subscriptionPayment.findUnique({
+                where: { reference: mandate.verification_reference },
+                select: { currency: true },
+              })
+            )?.currency || mandate.currency,
+          cancelledAt: mandate.cancelled_at,
+          inFlight: !!mandate.attempt_reference,
+        }
+      : null;
+  }
+  async cancelAutomaticRenewal(churchId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM churches WHERE id=${churchId} FOR UPDATE`;
+      await tx.billingMandate.updateMany({
+        where: { church_id: churchId, enabled: true },
+        data: {
+          enabled: false,
+          cancelled_at: new Date(),
+          state: 'cancelled',
+          updated_at: new Date(),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          church_id: churchId,
+          entity: 'billing_mandate',
+          entity_id: churchId,
+          action: 'UPDATE',
+          new_values: { automaticRenewal: false },
+        },
+      });
+    });
+    return this.status(churchId);
+  }
+  private async refundRejectedVerification(reference: string) {
+    const payment = await this.prisma.subscriptionPayment.findUniqueOrThrow({
+      where: { reference },
+    });
+    if (!payment.provider_transaction_id) return;
+    const lifecycle = record(payment.lifecycle);
+    if (typeof lifecycle.refundId === 'string') {
+      if (lifecycle.verificationRefund === 'completed') return;
+      const refund = await this.flutterwave.verificationRefundStatus(lifecycle.refundId);
+      const matches =
+        Number(refund.amount) === payment.amount &&
+        String(refund.tx_id) === payment.provider_transaction_id &&
+        (!refund.currency || refund.currency === payment.currency);
+      await this.prisma.subscriptionPayment.update({
+        where: { reference },
+        data: {
+          lifecycle: {
+            ...lifecycle,
+            verificationRefund: matches ? verificationRefundState(refund.status) : 'review',
+          } as Prisma.InputJsonValue,
+        },
+      });
+      return;
+    }
+    const claimed = await this.prisma.subscriptionPayment.updateMany({
+      where: { reference, lifecycle: { equals: Prisma.DbNull } },
+      data: { lifecycle: { verificationRefund: 'requesting' } },
+    });
+    if (!claimed.count) return;
+    try {
+      const refund = await this.flutterwave.refundVerification(
+        payment.provider_transaction_id,
+        payment.amount,
+      );
+      await this.prisma.subscriptionPayment.update({
+        where: { reference },
+        data: { lifecycle: { verificationRefund: refund.state, refundId: refund.id } },
+      });
+    } catch {
+      await this.prisma.subscriptionPayment.update({
+        where: { reference },
+        data: { lifecycle: { verificationRefund: 'review' } },
+      });
+    }
+  }
+  async refundTrialVerification(churchId: string) {
+    const mandate = await this.prisma.billingMandate.findUnique({ where: { church_id: churchId } });
+    if (!mandate?.trial_started_at || mandate.refund_state === 'completed') return;
+    const payment = await this.prisma.subscriptionPayment.findUnique({
+      where: { reference: mandate.verification_reference },
+    });
+    if (!payment?.provider_transaction_id) return;
+    if (mandate.refund_id) {
+      const refund = await this.flutterwave.verificationRefundStatus(mandate.refund_id);
+      const matches =
+        Number(refund.amount) === mandate.verification_amount &&
+        String(refund.tx_id) === payment.provider_transaction_id &&
+        (!refund.currency || refund.currency === payment.currency);
+      await this.prisma.billingMandate.update({
+        where: { church_id: churchId },
+        data: { refund_state: matches ? verificationRefundState(refund.status) : 'review' },
+      });
+      return;
+    }
+    const claim = await this.prisma.billingMandate.updateMany({
+      where: { church_id: churchId, refund_state: 'queued' },
+      data: { refund_state: 'requesting' },
+    });
+    if (!claim.count) return; // An uncertain refund is reconciled, never blindly requested twice.
+    try {
+      const refund = await this.flutterwave.refundVerification(
+        payment.provider_transaction_id,
+        mandate.verification_amount,
+      );
+      await this.prisma.billingMandate.update({
+        where: { church_id: churchId },
+        data: { refund_id: refund.id, refund_state: refund.state },
+      });
+    } catch {
+      await this.prisma.billingMandate.update({
+        where: { church_id: churchId },
+        data: { refund_state: 'review' },
+      });
+    }
   }
 
   private calculateQuote(
@@ -200,6 +358,17 @@ export class BillingService {
     if (!active)
       return {
         intent: 'renewal',
+        amount: price,
+        effectiveAt: now,
+        renewBy: subscriptionEnd(now, cycle),
+        credit: 0,
+      };
+    const trial = accessGrants(current.access_grants).some(
+      (g) => g.reference.startsWith('trial/') && g.state === 'clear' && Date.parse(g.end) > +now,
+    );
+    if (trial && plan !== 'essentials')
+      return {
+        intent: 'trial_upgrade',
         amount: price,
         effectiveAt: now,
         renewBy: subscriptionEnd(now, cycle),
@@ -256,18 +425,42 @@ export class BillingService {
     this.pricing.assertGatewayCurrency(dto.gateway, currency);
     const calculated = this.calculateQuote(current, dto.plan, dto.cycle);
     const exchange = await this.pricing.exchange(currency);
+    let recurring: RecurringQuote | undefined;
+    if (dto.autoRenew) {
+      requireVerifiedCardSetup(this.config);
+      const used = await this.prisma.subscriptionPayment.findFirst({
+        where: { church_id: churchId, status: 'success' },
+      });
+      const mandate = await this.prisma.billingMandate.findUnique({
+        where: { church_id: churchId },
+      });
+      const trial = dto.plan === 'essentials' && !current.paid_until && !used && !mandate;
+      recurring = {
+        enabled: true,
+        trial,
+        renewalAmount: convertedPrice(SUBSCRIPTION_PLANS[dto.plan][dto.cycle], exchange.rate),
+        verificationAmount: convertedPrice(1, exchange.rate),
+        consentVersion: RECURRING_CONSENT_VERSION,
+      };
+    }
     const payload: LockedQuote = {
       plan: dto.plan,
       cycle: dto.cycle,
       gateway: dto.gateway,
       currency,
       intent: calculated.intent,
-      amount: convertedPrice(calculated.amount, exchange.rate),
-      usdAmount: calculated.amount,
+      amount: recurring?.trial
+        ? recurring.verificationAmount
+        : convertedPrice(calculated.amount, exchange.rate),
+      ...(recurring ? { recurring } : {}),
+      usdAmount: recurring?.trial ? 1 : calculated.amount,
       exchangeRate: exchange.rate,
       rateUpdatedAt: exchange.updatedAt,
       effectiveAt: calculated.effectiveAt.toISOString(),
-      renewBy: calculated.renewBy.toISOString(),
+      renewBy: (recurring?.trial
+        ? subscriptionEnd(new Date(), 'monthly')
+        : calculated.renewBy
+      ).toISOString(),
       credit: calculated.credit,
       expiresAt: new Date(Date.now() + 900000).toISOString(),
       base: {
@@ -287,6 +480,8 @@ export class BillingService {
   ) {
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM churches WHERE id=${churchId} FOR UPDATE`;
+      if ((await tx.billingMandate.findUnique({ where: { church_id: churchId } }))?.enabled)
+        throw new ConflictException('Turn off automatic renewal before changing your plan.');
       const current = projectSubscription(
         await tx.platformSubscription.findUniqueOrThrow({
           where: { church_id: churchId },
@@ -314,6 +509,11 @@ export class BillingService {
   }
 
   async checkout(churchId: string, email: string, dto: CheckoutDto) {
+    if (dto.autoRenew) {
+      requireVerifiedCardSetup(this.config);
+      if (dto.recurringConsentVersion !== RECURRING_CONSENT_VERSION)
+        throw new BadRequestException('Please authorize the displayed automatic-renewal terms.');
+    }
     this.assertSubscriptionGateway(dto.gateway);
     const gateway = this.gateway(dto.gateway);
     const callback = subscriptionCallback(
@@ -324,6 +524,8 @@ export class BillingService {
     // Lock only our local ledger; provider I/O runs outside the transaction.
     const attempt = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM churches WHERE id = ${churchId} FOR UPDATE`;
+      if ((await tx.billingMandate.findUnique({ where: { church_id: churchId } }))?.enabled)
+        throw new ConflictException('Turn off automatic renewal before starting another checkout.');
       const subscription = projectSubscription(
         await tx.platformSubscription.upsert({
           where: { church_id: churchId },
@@ -363,6 +565,10 @@ export class BillingService {
           throw new ConflictException(
             'Another checkout is pending. Refresh Plan & Billing to review its amount before resuming.',
           );
+        if (dto.autoRenew && !record(pending.pricing_snapshot).recurring)
+          throw new ConflictException(
+            'Close the previous one-time checkout and review the new card-verification terms.',
+          );
         if (pending.checkout_url) return pending;
         throw new ConflictException('A checkout is being prepared. Please retry shortly.');
       }
@@ -385,6 +591,17 @@ export class BillingService {
         quote.base.periodStartedAt !== (subscription.period_started_at?.toISOString() ?? null)
       )
         throw new ConflictException('Your subscription changed. Review a fresh payment quote.');
+      if (!!quote.recurring !== !!dto.autoRenew)
+        throw new BadRequestException('Review a fresh automatic-renewal quote.');
+      if (
+        quote.recurring?.trial &&
+        (subscription.paid_until ||
+          (await tx.billingMandate.findUnique({ where: { church_id: churchId } })) ||
+          (await tx.subscriptionPayment.findFirst({
+            where: { church_id: churchId, status: 'success' },
+          })))
+      )
+        throw new ConflictException('The free month has already been used. Review a fresh quote.');
       // Validate the entitlement transition again under the church lock; charge the frozen price.
       this.calculateQuote(subscription, dto.plan, dto.cycle);
       return tx.subscriptionPayment.create({
@@ -396,12 +613,21 @@ export class BillingService {
           plan: dto.plan,
           cycle: dto.cycle,
           amount: quote.amount,
-          intent: quote.intent,
+          intent: quote.recurring?.trial ? 'card_verification' : quote.intent,
           base_plan: subscription.plan,
           base_paid_until: subscription.paid_until,
-          target_paid_until: quote.intent === 'upgrade' ? subscription.paid_until : null,
+          target_paid_until:
+            quote.intent === 'trial_upgrade'
+              ? new Date(quote.renewBy)
+              : quote.intent === 'upgrade'
+                ? subscription.paid_until
+                : null,
           currency,
-          pricing_snapshot: { ...quote, quoteId: dto.quoteId } as unknown as Prisma.InputJsonValue,
+          pricing_snapshot: {
+            ...quote,
+            quoteId: dto.quoteId,
+            ...(quote.recurring ? { consentAt: new Date().toISOString() } : {}),
+          } as unknown as Prisma.InputJsonValue,
           status: 'pending',
         },
       });
@@ -415,7 +641,11 @@ export class BillingService {
         email,
         attempt.amount,
         attempt.reference,
-        { purpose: 'belivrhq_subscription', churchId },
+        {
+          purpose: 'belivrhq_subscription',
+          churchId,
+          autoRenew: !!record(attempt.pricing_snapshot).recurring,
+        },
         { callbackUrl: callback, currency: attempt.currency },
       );
       const url = this.checkoutUrl(result.authorizationUrl);
@@ -679,11 +909,24 @@ export class BillingService {
       where: { reference, church_id: churchId },
     });
     if (!payment) throw new NotFoundException('Subscription payment not found');
+    const snapshot = record(payment.pricing_snapshot);
+    if (
+      payment.intent === 'card_verification' &&
+      payment.status === 'success' &&
+      payment.application_status === 'review'
+    ) {
+      await this.refundRejectedVerification(reference);
+      return;
+    }
 
     if (
       payment.status === 'reversed' ||
       (payment.status === 'success' && payment.application_status !== 'pending')
     ) {
+      if (payment.intent === 'card_verification' && payment.application_status === 'applied') {
+        await this.refundTrialVerification(churchId);
+        return;
+      }
       if (payment.application_status === 'applied')
         await this.companyEmails.dispatch(`subscription/${payment.reference}`);
     }
@@ -729,7 +972,16 @@ export class BillingService {
         });
       return;
     }
+    if (payment.intent === 'card_verification' && payment.application_status === 'applied') return;
     if (verified.status !== 'success') {
+      if (snapshot.automaticRenewal && verified.status !== 'pending')
+        await this.prisma.billingMandate.updateMany({
+          where: { church_id: churchId, attempt_reference: reference },
+          data: {
+            state: verified.status === 'failed' ? 'past_due' : 'authentication_required',
+            enabled: false,
+          },
+        });
       if (verified.status === 'failed' || verified.status === 'reversed')
         await this.prisma.subscriptionPayment.updateMany({
           where: { reference, church_id: churchId, status: 'pending' },
@@ -737,73 +989,154 @@ export class BillingService {
         });
       return;
     }
-    const emailEvent = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM churches WHERE id = ${churchId} FOR UPDATE`;
-      const current = projectSubscription(
-        await tx.platformSubscription.findUniqueOrThrow({
-          where: { church_id: churchId },
-        }),
-      );
-      const latest = await tx.subscriptionPayment.findFirstOrThrow({
-        where: { reference, church_id: churchId },
-      });
-      const staleUpgrade =
-        ['review', 'revoked'].includes(String(record(latest.lifecycle).access)) ||
-        !!latest.checkout_closed_at ||
-        (!!payment.base_plan &&
-          (current.plan !== payment.base_plan ||
-            current.paid_until?.getTime() !== payment.base_paid_until?.getTime())) ||
-        (payment.intent === 'upgrade' && (!current.paid_until || current.paid_until <= new Date()));
-      const claimed = await tx.subscriptionPayment.updateMany({
-        where: {
-          reference,
-          church_id: churchId,
-          OR: [
-            { status: { in: ['pending', 'failed'] } },
-            { status: 'success', application_status: 'pending' },
-          ],
-        },
+    const recurring = snapshot.recurring as unknown as RecurringQuote | undefined;
+    if (
+      recurring &&
+      (verified.channel !== 'card' ||
+        !verified.card?.token ||
+        !/^\d{4}$/.test(verified.card.last4) ||
+        verified.customerEmail.toLowerCase() !== payment.billing_email?.toLowerCase())
+    ) {
+      await this.prisma.subscriptionPayment.update({
+        where: { reference },
         data: {
           status: 'success',
+          application_status: 'review',
           verified_at: new Date(),
           provider_transaction_id: verified.providerTransactionId,
-          provider_reference: verified.providerReference,
-          checkout_url: null,
-          application_status: staleUpgrade ? 'review' : 'applied',
         },
       });
-      if (!claimed.count || staleUpgrade) return;
-      const start =
-        current.paid_until && current.paid_until > new Date() ? current.paid_until : new Date();
-      const paidUntil =
-        payment.intent === 'upgrade'
-          ? payment.target_paid_until
-          : subscriptionEnd(start, payment.cycle as BillingCycle);
-      if (!paidUntil)
-        throw new BadRequestException('Subscription access period could not be determined');
-      await tx.platformSubscription.update({
-        where: { church_id: churchId },
-        data: {
-          plan: payment.plan,
-          cycle: payment.cycle,
-          access_grants: appendAccessGrant(current.access_grants, current, {
+      if (payment.intent === 'card_verification') await this.refundRejectedVerification(reference);
+      throw new BadRequestException(
+        'Payment received, but card verification requires review. Contact BelivrHQ; do not pay again.',
+      );
+    }
+    const emailEvent = await this.prisma
+      .$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM churches WHERE id = ${churchId} FOR UPDATE`;
+        const current = projectSubscription(
+          await tx.platformSubscription.findUniqueOrThrow({
+            where: { church_id: churchId },
+          }),
+        );
+        const latest = await tx.subscriptionPayment.findFirstOrThrow({
+          where: { reference, church_id: churchId },
+        });
+        const staleUpgrade =
+          ['review', 'revoked'].includes(String(record(latest.lifecycle).access)) ||
+          !!latest.checkout_closed_at ||
+          (!!payment.base_plan &&
+            (current.plan !== payment.base_plan ||
+              current.paid_until?.getTime() !== payment.base_paid_until?.getTime())) ||
+          (payment.intent === 'upgrade' &&
+            (!current.paid_until || current.paid_until <= new Date()));
+        const claimed = await tx.subscriptionPayment.updateMany({
+          where: {
             reference,
+            church_id: churchId,
+            OR: [
+              { status: { in: ['pending', 'failed'] } },
+              { status: 'success', application_status: 'pending' },
+            ],
+          },
+          data: {
+            status: 'success',
+            verified_at: new Date(),
+            provider_transaction_id: verified.providerTransactionId,
+            provider_reference: verified.providerReference,
+            checkout_url: null,
+            application_status: staleUpgrade ? 'review' : 'applied',
+          },
+        });
+        if (!claimed.count || staleUpgrade) return;
+        const start =
+          payment.intent === 'trial_upgrade' || payment.intent === 'card_verification'
+            ? new Date()
+            : snapshot.renewalStart
+              ? new Date(String(snapshot.renewalStart))
+              : current.paid_until && current.paid_until > new Date()
+                ? current.paid_until
+                : new Date();
+        const paidUntil =
+          payment.intent === 'card_verification'
+            ? subscriptionEnd(start, 'monthly')
+            : payment.intent === 'trial_upgrade'
+              ? payment.target_paid_until
+              : snapshot.renewalEnd
+                ? new Date(String(snapshot.renewalEnd))
+                : payment.intent === 'upgrade'
+                  ? payment.target_paid_until
+                  : subscriptionEnd(start, payment.cycle as BillingCycle);
+        if (!paidUntil)
+          throw new BadRequestException('Subscription access period could not be determined');
+        await tx.platformSubscription.update({
+          where: { church_id: churchId },
+          data: {
             plan: payment.plan,
             cycle: payment.cycle,
-            start: (payment.intent === 'upgrade' ? new Date() : start).toISOString(),
-            end: paidUntil.toISOString(),
-            state: 'clear',
-            upgrade: payment.intent === 'upgrade',
-          }) as unknown as Prisma.InputJsonValue,
-          paid_until: paidUntil,
-          ...(payment.intent === 'upgrade' ? {} : { period_started_at: start }),
-          scheduled_plan: null,
-          scheduled_cycle: null,
-        },
+            access_grants: appendAccessGrant(current.access_grants, current, {
+              reference: payment.intent === 'card_verification' ? `trial/${reference}` : reference,
+              plan: payment.plan,
+              cycle: payment.cycle,
+              start: (payment.intent === 'upgrade' ? new Date() : start).toISOString(),
+              end: paidUntil.toISOString(),
+              state: 'clear',
+              upgrade: payment.intent === 'upgrade',
+            }) as unknown as Prisma.InputJsonValue,
+            paid_until: paidUntil,
+            ...(payment.intent === 'upgrade' ? {} : { period_started_at: start }),
+            scheduled_plan: null,
+            scheduled_cycle: null,
+          },
+        });
+        if (recurring)
+          await enrollVerifiedCard(
+            tx,
+            this.config,
+            payment,
+            verified,
+            recurring,
+            String(snapshot.consentAt),
+            paidUntil,
+            start,
+          );
+        if (snapshot.automaticRenewal)
+          await tx.billingMandate.updateMany({
+            where: { church_id: churchId, attempt_reference: reference },
+            data: {
+              attempt_reference: null,
+              next_charge_at: paidUntil,
+              state: (await tx.billingMandate.findUnique({ where: { church_id: churchId } }))
+                ?.enabled
+                ? 'active'
+                : 'cancelled',
+            },
+          });
+        if (payment.intent === 'card_verification') return;
+        return this.companyEmails.enqueueSubscription(tx, payment, !current.paid_until, paidUntil);
+      })
+      .catch(async (error) => {
+        if (recurring) {
+          await this.prisma.subscriptionPayment.update({
+            where: { reference },
+            data: {
+              status: 'success',
+              application_status: 'review',
+              verified_at: new Date(),
+              provider_transaction_id: verified.providerTransactionId,
+            },
+          });
+          if (payment.intent === 'card_verification')
+            await this.refundRejectedVerification(reference);
+          throw new BadRequestException(
+            'Payment received, but verified card setup requires review. Contact BelivrHQ with your reference; do not pay again.',
+          );
+        }
+        throw error;
       });
-      return this.companyEmails.enqueueSubscription(tx, payment, !current.paid_until, paidUntil);
-    });
+
     await this.companyEmails.dispatch(emailEvent);
+    if (payment.intent === 'card_verification') await this.refundTrialVerification(churchId);
   }
 
   async webhook(name: string, raw: string, signature: string) {
@@ -832,6 +1165,10 @@ export class BillingService {
     if (matches.length > 1) throw new BadRequestException('Ambiguous payment callback');
     const payment = matches[0];
     if (payment) {
+      if (payment.intent === 'card_verification' && event.adjustment) {
+        await this.refundTrialVerification(payment.church_id);
+        return { received: true };
+      }
       if (event.adjustment)
         await this.adjustPayment(payment.church_id, payment.reference, event.adjustment);
       else if (event.event.startsWith('charge.'))
@@ -849,6 +1186,10 @@ export class BillingService {
       where: { reference, church_id: churchId },
     });
     if (!payment?.provider_transaction_id) return;
+    if (payment.intent === 'card_verification') {
+      await this.refundTrialVerification(churchId);
+      return;
+    }
     const gateway = this.gateway(payment.gateway);
     const adjustments = await gateway.listAdjustments?.({
       reference,

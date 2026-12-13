@@ -43,26 +43,48 @@ async function main() {
   });
   const stores: Record<EncryptionPurpose, RotationStore> = {
     INTEGRATIONS_ENCRYPTION_KEY: {
-      batch: async (cursor) =>
-        (
-          await prisma.integrationAccount.findMany({
-            where: cursor ? { id: { gt: cursor } } : {},
+      batch: async (cursor) => {
+        const billing = cursor?.startsWith('billing/');
+        if (!billing) {
+          const accounts = await prisma.integrationAccount.findMany({
+            where: cursor ? { id: { gt: cursor.replace(/^account\//, '') } } : {},
             orderBy: { id: 'asc' },
             take: 100,
             select: { id: true, church_id: true, provider: true, ciphertext: true },
-          })
-        ).map((row) => ({
-          id: row.id,
-          ciphertext: row.ciphertext,
-          aad: `${row.church_id}:${row.id}:${row.provider}:v1`,
-        })),
+          });
+          if (accounts.length)
+            return accounts.map((row) => ({
+              id: `account/${row.id}`,
+              ciphertext: row.ciphertext,
+              aad: `${row.church_id}:${row.id}:${row.provider}:v1`,
+            }));
+        }
+        const mandates = await prisma.billingMandate.findMany({
+          where: billing ? { id: { gt: cursor!.slice(8) } } : {},
+          orderBy: { id: 'asc' },
+          take: 100,
+          select: { id: true, church_id: true, token_ciphertext: true },
+        });
+        return mandates.map((row) => ({
+          id: `billing/${row.id}`,
+          ciphertext: row.token_ciphertext,
+          aad: `${row.church_id}:${row.id}:billing-card:v1`,
+        }));
+      },
       replace: async (row, ciphertext) =>
-        (
-          await prisma.integrationAccount.updateMany({
-            where: { id: row.id, ciphertext: row.ciphertext },
-            data: { ciphertext },
-          })
-        ).count,
+        row.id.startsWith('billing/')
+          ? (
+              await prisma.billingMandate.updateMany({
+                where: { id: row.id.slice(8), token_ciphertext: row.ciphertext },
+                data: { token_ciphertext: ciphertext },
+              })
+            ).count
+          : (
+              await prisma.integrationAccount.updateMany({
+                where: { id: row.id.slice(8), ciphertext: row.ciphertext },
+                data: { ciphertext },
+              })
+            ).count,
     },
     TWO_FACTOR_ENCRYPTION_KEY: {
       batch: async (cursor) =>

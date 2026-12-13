@@ -16,7 +16,7 @@ describe('direct media authorization and completion', () => {
   let settings: Record<string, string>;
   const legacyKey = 'test-only-signing-key-'.repeat(2);
   let prisma: ReturnType<typeof createPrismaMock>;
-  let storage: { createSignedUploadUrl: jest.Mock; info: jest.Mock };
+  let storage: { createSignedUploadUrl: jest.Mock; info: jest.Mock; remove: jest.Mock };
   let audit: { log: jest.Mock };
   const input = {
     filename: 'Sunday Message.mp4',
@@ -32,10 +32,22 @@ describe('direct media authorization and completion', () => {
       .mockReset()
       .mockResolvedValue(undefined as never);
     prisma = createPrismaMock();
+
+    (prisma.$transaction as unknown as unknown as jest.Mock).mockImplementation((callback) =>
+      callback(prisma),
+    );
+    (prisma.$queryRaw as unknown as jest.Mock).mockImplementation((sql: TemplateStringsArray) =>
+      Promise.resolve(
+        sql.join('').includes('SELECT id FROM church_upload_reservations')
+          ? [{ id: 'reserved' }]
+          : [],
+      ),
+    );
     prisma.branch.findFirst.mockResolvedValue({ id: 'branch-a' });
     prisma.mediaAsset.findFirst.mockResolvedValue(null);
     prisma.mediaAsset.upsert.mockImplementation(({ create }) => Promise.resolve(create));
     storage = {
+      remove: jest.fn().mockResolvedValue({ error: null }),
       createSignedUploadUrl: jest
         .fn()
         .mockResolvedValue({ data: { signedUrl: 'https://storage.example/signed' }, error: null }),
@@ -50,7 +62,9 @@ describe('direct media authorization and completion', () => {
         client: {
           storage: {
             from: () => storage,
-            getBucket: jest.fn().mockResolvedValue({ data: { public: false } }),
+            getBucket: jest
+              .fn()
+              .mockResolvedValue({ data: { public: false, file_size_limit: 50 * 1024 * 1024 } }),
           },
         },
       } as never,
@@ -92,6 +106,7 @@ describe('direct media authorization and completion', () => {
   it('verifies stored bytes before publishing a private library asset and is idempotent', async () => {
     const grant = await service.prepareDirectUpload(input, churchId, 'user-a', viewer);
     expect(prisma.mediaAsset.upsert).not.toHaveBeenCalled();
+    expect((prisma.$executeRaw as unknown as jest.Mock).mock.calls[0]).toContain(50 * 1024 * 1024);
     const saved = await service.completeDirectUpload(grant.ticket, churchId, 'user-a', viewer);
     expect(saved.url).toBe(`https://church.example/api/backend/media/files/${saved.assetId}`);
     expect(prisma.mediaAsset.upsert).toHaveBeenCalledWith(
@@ -109,6 +124,11 @@ describe('direct media authorization and completion', () => {
     await service.completeDirectUpload(grant.ticket, churchId, 'user-a', viewer);
     expect(prisma.mediaAsset.upsert).toHaveBeenCalledTimes(1);
     expect(audit.log).toHaveBeenCalledTimes(1);
+    expect(
+      (prisma.$executeRaw as unknown as jest.Mock).mock.calls.some(([sql]) =>
+        sql.join('').includes('DELETE FROM church_upload_reservations'),
+      ),
+    ).toBe(false);
   });
   it.each(['user', 'church', 'signature', 'branch', 'permission', 'expiry'])(
     'rejects changed %s authorization before reading storage',

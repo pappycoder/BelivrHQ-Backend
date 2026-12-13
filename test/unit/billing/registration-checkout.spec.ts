@@ -49,7 +49,10 @@ describe('Signup billing capability', () => {
       gateway: 'flutterwave',
       currency: 'NGN',
     });
-    expect(billing.quote).toHaveBeenCalledWith('church-a', expect.anything());
+    expect(billing.quote).toHaveBeenCalledWith(
+      'church-a',
+      expect.objectContaining({ autoRenew: true }),
+    );
     prisma.profile.findUnique.mockResolvedValue({ ...profile, church_id: 'church-b' });
     await expect(controller.quote(token, {} as never)).rejects.toThrow();
   });

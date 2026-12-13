@@ -266,6 +266,13 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-backend.cjs preflight
+      - name: Configure private billing scheduler credentials
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SUBSCRIPTION_AUTORENEW_ENABLED: ${{ vars.SUBSCRIPTION_AUTORENEW_ENABLED || 'false' }}
+          FLUTTERWAVE_NOAUTH_APPROVED: ${{ vars.FLUTTERWAVE_NOAUTH_APPROVED || 'false' }}
+        run: node scripts/configure-billing-jobs.cjs
       - run: npm ci
       - name: Generate Prisma Client
         run: npx prisma generate

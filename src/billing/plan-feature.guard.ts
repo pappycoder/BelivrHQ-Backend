@@ -70,7 +70,7 @@ export class PlanFeatureGuard implements CanActivate {
       throw new ForbiddenException({
         code: 'PLAN_FEATURE_REQUIRED',
         message:
-          'This feature is not available on your church subscription. Contact your church administrator.',
+          'This feature is not included in your church subscription. Upgrade your plan to access it.',
         details: { feature },
       });
     }

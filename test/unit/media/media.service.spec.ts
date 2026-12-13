@@ -40,6 +40,10 @@ describe('MediaService', () => {
 
     prisma = createPrismaMock();
 
+    (prisma.$transaction as unknown as jest.Mock).mockImplementation((callback) =>
+      callback(prisma),
+    );
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RequestContextService,
@@ -51,7 +55,10 @@ describe('MediaService', () => {
             client: {
               storage: {
                 from: storageFrom,
-                getBucket: jest.fn().mockResolvedValue({ data: { public: false }, error: null }),
+                getBucket: jest.fn().mockResolvedValue({
+                  data: { public: false, file_size_limit: 50 * 1024 * 1024 },
+                  error: null,
+                }),
               },
             },
           },
@@ -175,7 +182,10 @@ describe('MediaService', () => {
   describe('validateFile (via uploadFile)', () => {
     it('keeps the original recording name searchable while using a random storage path', async () => {
       storageFrom.mockReturnValue({
-        getBucket: jest.fn().mockResolvedValue({ data: { public: false }, error: null }),
+        getBucket: jest.fn().mockResolvedValue({
+          data: { public: false, file_size_limit: 50 * 1024 * 1024 },
+          error: null,
+        }),
         upload: jest.fn().mockResolvedValue({ error: null }),
       });
       prisma.mediaAsset.create.mockImplementation(async ({ data }) => data);

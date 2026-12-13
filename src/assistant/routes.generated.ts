@@ -92,6 +92,7 @@ export const ROUTE_PERMISSIONS: RoutePermissionRule[] = [
   { prefix: "/admin/church", permission: "church_settings:update" },
   { prefix: "/admin/locations", permission: "branches:directory:read" },
   { prefix: "/admin/channels", permission: "integrations:read" },
+  { prefix: "/settings/usage", permission: "billing:read" },
   { prefix: "/settings/billing", permission: "billing:read" },
   { prefix: "/settings/profile" },
   { prefix: "/settings/security" },

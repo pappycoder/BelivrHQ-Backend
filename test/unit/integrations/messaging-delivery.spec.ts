@@ -4,7 +4,7 @@ import { MessagingDeliveryService } from '../../../src/communication/messaging-d
 
 describe('Unified church messaging delivery', () => {
   const accounts = { resolve: jest.fn(), deliver: jest.fn() };
-  const prisma = { message: { create: jest.fn() } };
+  const prisma = { message: { create: jest.fn(), update: jest.fn() } };
   const config = new ConfigService({
     RESEND_API_KEY: 'organization-only',
     RESEND_FROM: 'system@belivrhq.example',
@@ -30,6 +30,24 @@ describe('Unified church messaging delivery', () => {
     accounts.deliver.mockResolvedValue('provider-id');
   });
   afterAll(() => fetcher.mockRestore());
+  it('blocks an exhausted email allowance before provider delivery', async () => {
+    prisma.message.create.mockRejectedValueOnce(new Error('PLAN_LIMIT_REACHED:email_sends'));
+    await expect(
+      email.sendEmail('member@example.test', 'Subject', '<p>Body</p>', 'church-a'),
+    ).rejects.toThrow('PLAN_LIMIT_REACHED:email_sends');
+    expect(accounts.deliver).not.toHaveBeenCalled();
+  });
+  it('keeps uncertain provider outcomes reserved instead of silently refunding and retrying', async () => {
+    accounts.deliver.mockRejectedValueOnce(new Error('Provider timed out'));
+    await expect(
+      email.sendEmail('member@example.test', 'Subject', '<p>Body</p>', 'church-a'),
+    ).rejects.toThrow('Provider timed out');
+    expect(prisma.message.update).toHaveBeenCalledWith({
+      where: { id: 'message-id' },
+      data: { status: 'unknown' },
+    });
+    expect(accounts.deliver).toHaveBeenCalledTimes(1);
+  });
   it('routes email/SMS/WhatsApp/templates through independent channel accounts and preserves senders', async () => {
     await email.sendEmail('member@example.org', 'Subject', '<p>Body</p>', 'church-a');
     await messaging.sendSms('+2348012345678', 'SMS', 'church-b', 'parent-id');

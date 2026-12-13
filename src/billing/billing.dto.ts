@@ -1,8 +1,19 @@
 import { SUBSCRIPTION_REFERENCE, QUOTE_REFERENCE } from '../brand/brand';
 import { BillingCycle, SubscriptionGateway, SubscriptionPlan } from '@prisma/client';
-import { IsEnum, IsIn, IsString, MaxLength, Matches, IsOptional, MinLength } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsString,
+  MaxLength,
+  Matches,
+  IsOptional,
+  MinLength,
+  IsBoolean,
+} from 'class-validator';
 import { PRICING_CURRENCIES } from './subscription-pricing.service';
 export class CheckoutDto {
+  @IsOptional() @IsBoolean() autoRenew?: boolean;
+  @IsOptional() @IsString() @MaxLength(30) recurringConsentVersion?: string;
   @IsOptional() @IsString() @MaxLength(255) callbackOrigin?: string;
   @IsOptional() @IsIn(PRICING_CURRENCIES) currency?: string;
   @IsOptional() @Matches(QUOTE_REFERENCE) quoteId?: string;

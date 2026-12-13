@@ -47,6 +47,16 @@ export class RequestContextMiddleware implements NestMiddleware {
   }
 
   private async hydrate(req: Request, _res: Response, next: NextFunction): Promise<void> {
+    // Scheduler credentials are not Supabase JWTs; the route's BillingJobGuard
+    // validates its dedicated secret before any job or tenant data is accessed.
+    if (
+      /^\/api\/v1\/jobs\/billing\/(renewals|reconciliation)$/.test(
+        (req.originalUrl ?? req.url ?? '').split('?')[0],
+      )
+    ) {
+      next();
+      return;
+    }
     // Public price conversion must work even with an expired browser session.
     if (
       req.method === 'GET' &&

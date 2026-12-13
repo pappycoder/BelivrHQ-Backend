@@ -20,6 +20,14 @@ describe('Recurring service times with PostgreSQL', () => {
   beforeAll(async () => {
     await prisma.$connect();
     await prisma.church.create({ data: { id: church, name: 'Service time fixture' } });
+    await prisma.platformSubscription.create({
+      data: {
+        church_id: church,
+        plan: 'essentials',
+        cycle: 'monthly',
+        paid_until: new Date(Date.now() + 86400000),
+      },
+    });
   });
   afterAll(async () => {
     try {

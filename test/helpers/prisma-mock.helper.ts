@@ -73,10 +73,12 @@ export function createPrismaMock(): MockPrismaModel & Record<string, MockPrismaM
   const models: Record<string, MockPrismaModel> = {};
   const $transactionMock = jest.fn();
   const $queryRawMock = jest.fn().mockResolvedValue([]);
+  const $executeRawMock = jest.fn().mockResolvedValue(1);
 
   const handler: ProxyHandler<Record<string, unknown>> = {
     get(_target, prop: string) {
       if (prop === '$queryRaw') return $queryRawMock;
+      if (prop === '$executeRaw') return $executeRawMock;
       if (prop === '$transaction') {
         return $transactionMock;
       }

@@ -30,6 +30,7 @@ interface RateData {
   rates: Record<string, number>;
 }
 export interface LockedQuote {
+  recurring?: import('./recurring-policy').RecurringQuote;
   plan: string;
   cycle: string;
   gateway: string;

@@ -57,14 +57,14 @@ describe('Subscription privacy and feature access', () => {
       guard.canActivate(
         context({ method: 'POST', path: '/api/v1/forms', profile: { church_id: 'church' } }),
       ),
-    ).rejects.toThrow('not available');
+    ).rejects.toThrow('not included');
     await expect(
       guard.canActivate(
         context({ method: 'GET', path: '/api/v1/forms', profile: { church_id: 'church' } }),
       ),
-    ).rejects.toThrow('not available');
+    ).rejects.toThrow('not included');
     await expect(assertPlanFeature(prisma as never, 'church', 'email')).rejects.toThrow(
-      'not available',
+      'not included',
     );
   });
 });

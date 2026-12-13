@@ -440,4 +440,63 @@ describe('FlutterwaveService', () => {
       expect(service.mapChannelToPaymentMethod('unknown')).toBe('digital');
     });
   });
+  it('sends the authorized saved-token charge with a stable reference and no card credentials', async () => {
+    config.get.mockImplementation((key: string, fallback?: string) =>
+      key === 'FLUTTERWAVE_SECRET_KEY'
+        ? mockSecretKey
+        : key === 'WEB_URL'
+          ? 'https://belivrhq.example'
+          : fallback,
+    );
+    global.fetch = jest.fn().mockResolvedValue({
+      json: async () => ({ status: 'success', data: { status: 'successful' } }),
+    });
+    Object.assign(config, { getOrThrow: () => 'https://belivrhq.example' });
+    await service.chargeSavedCard({
+      token: 'synthetic-token',
+      email: 'grace@example.test',
+      amount: 10,
+      currency: 'USD',
+      reference: 'BHQSUB_test',
+    });
+    const [url, options] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('https://api.flutterwave.com/v3/tokenized-charges');
+    expect(JSON.parse(options.body)).toMatchObject({
+      token: 'synthetic-token',
+      email: 'grace@example.test',
+      amount: 10,
+      currency: 'USD',
+      tx_ref: 'BHQSUB_test',
+      country: 'NG',
+    });
+    expect(options.body).not.toContain('cvv');
+  });
+  it('refunds the exact verification payment amount and keeps pending refunds pending', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      json: async () => ({ status: 'success', data: { id: 99, status: 'pending' } }),
+    });
+    expect(await service.refundVerification('123', 1500)).toEqual({ id: '99', state: 'pending' });
+    const [url, options] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('https://api.flutterwave.com/v3/transactions/123/refund');
+    expect(JSON.parse(options.body).amount).toBe(1500);
+    await expect(service.refundVerification('../other', 1)).rejects.toThrow('Invalid');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+  it('treats refund initiation as submitted, and reads amount_refunded during polling', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      json: async () => ({
+        status: 'success',
+        data: { id: 99, status: 'completed', amount_refunded: 1500, tx_id: 123 },
+      }),
+    });
+    expect(await service.refundVerification('123', 1500)).toEqual({ id: '99', state: 'submitted' });
+    expect(await service.verificationRefundStatus('99')).toMatchObject({
+      amount: 1500,
+      status: 'completed',
+      tx_id: 123,
+    });
+    expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
+      'https://api.flutterwave.com/v3/refunds/99',
+    );
+  });
 });

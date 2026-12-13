@@ -97,10 +97,10 @@ export function companyEmail(input: CompanyEmailInput, webUrl: string): CompanyE
     ]);
   }
   const next = welcome
-    ? `${input.requiresEmailConfirmation ? 'Complete the email verification requested at registration, then sign in. ' : ''}Choose or review your plan and complete payment to activate your workspace. You can then add your people, record attendance and giving, and invite your team.`
+    ? `${input.requiresEmailConfirmation ? 'Complete the email verification requested at registration, then sign in. ' : ''}Choose or review your plan and complete verified-card checkout to activate your workspace. You can then add your people, record attendance and giving, and invite your team.`
     : input.kind === 'upgrade'
       ? 'Your current billing cycle and renewal date stay the same. Review your updated plan and access period in Plan & Billing.'
-      : 'Your renewal is manual. When your next renewal is due, open Plan & Billing to review your plan and complete payment.';
+      : 'Review your renewal status and any automatic-renewal authorization in Plan & Billing. You can cancel future automatic renewal there at any time.';
   const cta = welcome ? 'Review your plan' : 'Open your workspace';
   const preheader = welcome
     ? 'A stronger foundation for the people behind your ministry.'

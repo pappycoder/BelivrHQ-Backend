@@ -98,6 +98,13 @@ const exceptions: Record<string, string[]> = {
   'integrations/integration-callbacks.controller.ts': ['verify', 'receive'],
   'integrations/payment-callbacks.controller.ts': ['receive'],
 };
+// Machine-only scheduler routes use a dedicated bearer secret, never a browser JWT.
+// Their actual guards/middleware and rejection boundaries are exercised over HTTP.
+const schedulerRoutes = new Set(
+  ['renewals', 'postRenewals', 'reconciliation', 'postReconciliation'].map(
+    (name) => `billing/billing-jobs.controller.ts:${name}`,
+  ),
+);
 const publicRoutes = new Set([
   'acquisition/acquisition.controller.ts:event',
   'billing/registration-billing.controller.ts:status',
@@ -164,13 +171,18 @@ describe('API authorization coverage', () => {
           const all = [...methodDecorators, ...decorators(node)];
           const name = member.name.getText(source);
           const key = `${path}:${name}`;
+          const schedulerAuthenticated =
+            schedulerRoutes.has(key) &&
+            all.some((d) => d.startsWith('UseGuards(') && d.includes('BillingJobGuard'));
           if (
+            !schedulerAuthenticated &&
             !all.some((d) => d.startsWith('RequirePermissions(')) &&
             !exceptions[path]?.includes(name)
           )
             violations.push(`${key}: missing authorization policy`);
           if (
             !publicRoutes.has(key) &&
+            !schedulerAuthenticated &&
             !all.some((d) => d.startsWith('UseGuards(') && d.includes('JwtAuthGuard'))
           )
             violations.push(`${key}: missing authentication`);

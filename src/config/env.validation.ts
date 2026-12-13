@@ -138,6 +138,13 @@ const envSchema = z
       .default('NGN'),
     PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
     PAYSTACK_SECRET_KEY: z.string().optional(),
+    CRON_SECRET: optionalSetting(z.string().min(32).max(512)),
+    SUBSCRIPTION_AUTORENEW_ENABLED: z.enum(['true', 'false']).default('false'),
+    FLUTTERWAVE_NOAUTH_APPROVED: z.enum(['true', 'false']).default('false'),
+    FLUTTERWAVE_MERCHANT_COUNTRY: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .default('NG'),
     FLUTTERWAVE_SECRET_KEY: z.string().optional(),
 
     // ─── Church provider accounts and callback verification ───

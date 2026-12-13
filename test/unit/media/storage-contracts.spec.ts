@@ -46,7 +46,12 @@ describe('Managed media storage, byte validation and ownership', () => {
     createSignedUploadUrl: jest.fn(),
     info: jest.fn(),
   };
-  const provider = { from: jest.fn(), getBucket: jest.fn(), createBucket: jest.fn() };
+  const provider = {
+    from: jest.fn(),
+    getBucket: jest.fn(),
+    createBucket: jest.fn(),
+    updateBucket: jest.fn(),
+  };
   const audit = { log: jest.fn() };
   const file = (
     mimetype = 'application/pdf',
@@ -68,10 +73,18 @@ describe('Managed media storage, byte validation and ownership', () => {
       data: { signedUrl: 'https://storage.example.org/synthetic-upload' },
     });
     provider.from.mockReturnValue(storage);
-    provider.getBucket.mockResolvedValue({ data: { public: false }, error: null });
+    provider.getBucket.mockResolvedValue({
+      data: { public: false, file_size_limit: 50 * 1024 * 1024 },
+      error: null,
+    });
     provider.createBucket.mockResolvedValue({ error: null });
+    provider.updateBucket.mockResolvedValue({ error: null });
     audit.log.mockResolvedValue(undefined);
     prisma = createPrismaMock();
+
+    (prisma.$transaction as unknown as jest.Mock).mockImplementation((callback) =>
+      callback(prisma),
+    );
     prisma.branch.findFirst.mockResolvedValue({ id: branch });
     prisma.mediaAsset.findFirst.mockResolvedValue(asset);
     prisma.mediaAsset.create.mockImplementation(({ data }) => Promise.resolve(data));
@@ -93,6 +106,17 @@ describe('Managed media storage, byte validation and ownership', () => {
       audit as never,
       new BranchScopeService(new RequestContextService()),
     );
+  });
+
+  it('rejects exhausted storage before sending any file bytes to the provider', async () => {
+    (prisma.$executeRaw as unknown as jest.Mock).mockRejectedValueOnce(
+      new Error('PLAN_LIMIT_REACHED:storage'),
+    );
+    await expect(service.uploadFile(file(), 'documents', church, 'owner', viewer)).rejects.toThrow(
+      'PLAN_LIMIT_REACHED:storage',
+    );
+    expect(storage.upload).not.toHaveBeenCalled();
+    expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
   });
 
   const signatures = [
@@ -292,11 +316,14 @@ describe('Managed media storage, byte validation and ownership', () => {
   it('creates a missing bucket as private and rechecks a concurrent creation failure', async () => {
     provider.getBucket
       .mockResolvedValueOnce({ error: { statusCode: '404' } })
-      .mockResolvedValueOnce({ data: { public: false } });
+      .mockResolvedValueOnce({ data: { public: false, file_size_limit: 50 * 1024 * 1024 } });
     provider.createBucket.mockResolvedValue({ error: { statusCode: '409' } });
     await service.uploadFile(file(), 'documents', church);
-    expect(provider.createBucket).toHaveBeenCalledWith('private', { public: false });
-    expect(provider.getBucket).toHaveBeenCalledTimes(2);
+    expect(provider.createBucket).toHaveBeenCalledWith('private', {
+      public: false,
+      fileSizeLimit: 50 * 1024 * 1024,
+    });
+    expect(provider.getBucket).toHaveBeenCalledTimes(3);
     expect(storage.upload).toHaveBeenCalledTimes(1);
   });
   it('does not assume a concurrently created bucket is private', async () => {
@@ -316,6 +343,26 @@ describe('Managed media storage, byte validation and ownership', () => {
     );
     await service.uploadFile(file(), 'documents', church);
     expect(provider.getBucket).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps an existing unlimited bucket before authorizing an upload', async () => {
+    provider.getBucket.mockResolvedValue({
+      data: { public: false, file_size_limit: null },
+      error: null,
+    });
+    await service.uploadFile(file(), 'documents', church);
+    expect(provider.updateBucket).toHaveBeenCalledWith('private', {
+      public: false,
+      fileSizeLimit: 50 * 1024 * 1024,
+    });
+  });
+  it('refuses uploads if the provider cannot enforce the size cap', async () => {
+    provider.getBucket.mockResolvedValue({ data: { public: false }, error: null });
+    provider.updateBucket.mockResolvedValue({ error: { message: 'unavailable' } });
+    await expect(service.uploadFile(file(), 'documents', church)).rejects.toThrow(
+      'Unable to enforce storage upload limit',
+    );
+    expect(storage.upload).not.toHaveBeenCalled();
   });
 
   it.each(['get', 'delete', 'permissions'] as const)(

@@ -35,7 +35,7 @@ describe('Church-owned integration defaults', () => {
         upsert: jest.fn(),
       },
       integrationAccount: { findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-      message: { create: jest.fn().mockResolvedValue({ id: 'message-id' }) },
+      message: { create: jest.fn().mockResolvedValue({ id: 'message-id' }), update: jest.fn() },
     };
     transport = { deliver: jest.fn().mockResolvedValue('provider-id') };
     accounts = new IntegrationAccountsService(
@@ -103,6 +103,12 @@ describe('Church-owned integration defaults', () => {
     expect(prisma.integrationAccount.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'account-a', church_id: 'church-a', archived_at: null },
+      }),
+    );
+    expect(prisma.message.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'message-id' },
+        data: expect.objectContaining({ status: 'sent' }),
       }),
     );
     expect(fetcher).not.toHaveBeenCalled();
