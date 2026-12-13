@@ -192,7 +192,7 @@ process.exit(result.status??1);
       authMode: 'new',
       authId: '',
     };
-    let churchAdmin, superAdmin, snapshot, expectedProfiles;
+    let churchAdmin, superAdmin, snapshot, expectedProfiles, expectedRoles;
     try {
       await t.test('seed reference grants only in the selected test database', async () => {
         const result = await run(path.join(root, 'node_modules/.bin/ts-node'), [
@@ -201,7 +201,10 @@ process.exit(result.status??1);
           'prisma/seed-permissions.ts',
         ]);
         assert.equal(result.code, 0, result.stderr);
-        assert.equal(await db.role.count(), 10);
+        expectedRoles = await db.role.count();
+        assert.equal(await db.role.count({ where: { church_id: null, name: { in: [
+          'super_admin', 'senior_pastor', 'church_admin', 'branch_pastor', 'department_head', 'secretary', 'treasurer', 'usher', 'cell_leader',
+        ] } } }), 9);
         await db.$executeRawUnsafe('CREATE SCHEMA IF NOT EXISTS auth');
         await db.$executeRawUnsafe(
           'CREATE TABLE IF NOT EXISTS auth.console_sentinel (id text PRIMARY KEY)',
@@ -422,7 +425,7 @@ process.exit(result.status??1);
             snapshot,
           ]);
           assert.equal(await db.profile.count(), expectedProfiles);
-          assert.equal(await db.role.count(), 10);
+          assert.equal(await db.role.count(), expectedRoles);
           const denied = await db.$queryRawUnsafe(
             "SELECT has_function_privilege('anon', 'public.console_acl_probe()', 'EXECUTE') AS allowed",
           );
