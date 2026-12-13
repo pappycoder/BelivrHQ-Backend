@@ -1,3 +1,5 @@
+- **2026-12-13 — Fix confirmed native NestJS deployment configuration failure.** Remove the unmatched functions glob, explicitly select NestJS and Fluid compute, and use the scoped Vercel project API to confirm the 300-second runtime limit before deploying. Preserve staging acceptance and disabled unattended charging.
+
 - **2026-12-13 — Owner authorizes combined dependency rollout.** Preserve the original histories of PRs #137–#140 in one staging integration. Reconcile and test the combined npm/pnpm graph against the pending billing/usage release, then promote the identical staging-accepted source to main only after all required checks and hosted acceptance succeed. Preserve disabled unattended charging pending Flutterwave approval, migration safety and existing deployment gates; do not bypass the unresolved Vercel build failure.
 
 - **2026-12-13 — Refresh dependency PR #140.** Merge current main into the existing Prisma CLI 7.10.1 PR without rewriting its ancestry. Preserve security, Docker, coverage and release gates; test the updated branch independently. No deployment, schema migration, worker activation or hosted configuration change.

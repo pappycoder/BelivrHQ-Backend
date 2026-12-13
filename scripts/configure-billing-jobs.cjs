@@ -14,6 +14,29 @@ async function configureBillingJobs(env, request = fetch, checkHead = assertCurr
   )
     throw new ReleaseError('Invalid automatic-payment approval configuration.');
   checkHead(env);
+  const runtimeResponse = await request(
+    `https://api.vercel.com/v9/projects/${env.VERCEL_PROJECT_ID}?teamId=${env.VERCEL_ORG_ID}`,
+    {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resourceConfig: { fluid: true, functionDefaultTimeout: 300 } }),
+      signal: AbortSignal.timeout(30000),
+    },
+  );
+  const runtime = await runtimeResponse.json();
+  if (!runtimeResponse.ok || runtime.error)
+    throw new ReleaseError(
+      `Runtime configuration failed (HTTP ${runtimeResponse.status}); provider output suppressed.`,
+    );
+  if (
+    runtime.id !== env.VERCEL_PROJECT_ID ||
+    runtime.accountId !== env.VERCEL_ORG_ID ||
+    runtime.resourceConfig?.fluid !== true ||
+    runtime.resourceConfig?.functionDefaultTimeout !== 300
+  )
+    throw new ReleaseError(
+      'Runtime configuration did not confirm the reviewed project and duration.',
+    );
   const data = [
     { key: 'CRON_SECRET', value: secret },
     { key: 'SUBSCRIPTION_AUTORENEW_ENABLED', value: enabled },

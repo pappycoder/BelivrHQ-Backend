@@ -8,11 +8,8 @@
   "env": {
     "NODE_OPTIONS": "--experimental-require-module"
   },
-  "functions": {
-    "**": {
-      "maxDuration": 300
-    }
-  },
+  "framework": "nestjs",
+  "fluid": true,
   "crons": [
     {
       "path": "/api/v1/jobs/billing/renewals",
