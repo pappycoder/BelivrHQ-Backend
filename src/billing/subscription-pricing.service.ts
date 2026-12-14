@@ -190,7 +190,9 @@ export class SubscriptionPricingService {
       baseCurrency: 'USD',
       currency,
       rateUpdatedAt: updatedAt,
-      currencies: PRICING_CURRENCIES,
+      currencies: PRICING_CURRENCIES.filter(
+        (code) => code === 'USD' || this.gatewayCurrencies('flutterwave').includes(code),
+      ),
       plans: Object.entries(SUBSCRIPTION_PLANS).map(([id, price]) => ({
         id,
         name: price.name,

@@ -32,9 +32,9 @@ describe('USD subscription prices and FX', () => {
   it('works in USD without an FX provider or Redis read', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
     expect((await service.catalog('USD')).plans.map((p) => [p.monthly, p.annual])).toEqual([
-      [10, 108],
-      [20, 216],
-      [40, 432],
+      [5, 57],
+      [10, 114],
+      [20, 228],
     ]);
     expect(fetch).not.toHaveBeenCalled();
     expect(redis.get).not.toHaveBeenCalled();
@@ -53,7 +53,7 @@ describe('USD subscription prices and FX', () => {
       }),
     );
     const catalog = await service.catalog('NGN');
-    expect(catalog.plans[0]).toMatchObject({ monthly: 15002, annual: 162012 });
+    expect(catalog.plans[0]).toMatchObject({ monthly: 7501, annual: 85507 });
     expect(catalog).not.toHaveProperty('rates');
     await service.catalog('KES');
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -88,8 +88,8 @@ describe('USD subscription prices and FX', () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(providerResponse());
     for (const currency of PRICING_CURRENCIES.filter((c) => c !== 'USD')) {
       expect((await service.catalog(currency)).plans[0]).toMatchObject({
-        monthly: 11,
-        annual: 119,
+        monthly: 6,
+        annual: 63,
       });
     }
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -114,7 +114,7 @@ describe('USD subscription prices and FX', () => {
       ...invalid,
     });
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(providerResponse());
-    expect((await service.catalog('NGN')).plans[0].monthly).toBe(11);
+    expect((await service.catalog('NGN')).plans[0].monthly).toBe(6);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('does not serve expired in-process rates when the provider fails', async () => {
@@ -134,6 +134,14 @@ describe('USD subscription prices and FX', () => {
     await expect(service.getQuote('church-a', 'quote-id')).rejects.toThrow(
       'retrieve your payment quote',
     );
+  });
+  it('advertises only merchant-enabled Flutterwave card currencies plus USD base display', async () => {
+    const configured = new SubscriptionPricingService(
+      redis as unknown as RedisService,
+      new ConfigService({ SUBSCRIPTION_FLUTTERWAVE_CURRENCIES: 'NGN,EUR,AUD,BTC,NGN' }),
+    );
+    expect((await configured.catalog('USD')).currencies).toEqual(['USD', 'NGN', 'EUR']);
+    expect((await service.catalog('USD')).currencies).toEqual(['USD', 'NGN']);
   });
   it('only enables explicitly configured merchant currencies', () => {
     expect(service.gatewayCurrencies('paystack')).toEqual(['NGN']);
