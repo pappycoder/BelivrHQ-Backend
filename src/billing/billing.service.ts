@@ -1,3 +1,5 @@
+import { SUBSCRIPTION_PRICING_REVISION } from './plans';
+import { currentRenewalMandate } from './renewal-pricing';
 import { verificationRefundState } from '../giving/services/verification-refund-state';
 import {
   enrollVerifiedCard,
@@ -188,7 +190,7 @@ export class BillingService {
   }
 
   async renewalStatus(churchId: string) {
-    const mandate = await this.prisma.billingMandate.findUnique({ where: { church_id: churchId } });
+    const mandate = await currentRenewalMandate(this.prisma, churchId);
     return mandate
       ? {
           enabled: mandate.enabled,
@@ -436,6 +438,7 @@ export class BillingService {
       });
       const trial = dto.plan === 'essentials' && !current.paid_until && !used && !mandate;
       recurring = {
+        pricingRevision: SUBSCRIPTION_PRICING_REVISION,
         enabled: true,
         trial,
         renewalAmount: convertedPrice(SUBSCRIPTION_PLANS[dto.plan][dto.cycle], exchange.rate),

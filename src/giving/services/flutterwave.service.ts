@@ -157,7 +157,9 @@ export class FlutterwaveService implements PaymentGatewayProvider {
       ...(metadata?.purpose === 'belivrhq_subscription'
         ? { customizations: { title: BRAND_NAME, description: 'Church workspace subscription' } }
         : {}),
-      ...(metadata?.autoRenew ? { payment_options: 'card' } : {}),
+      ...(metadata?.purpose === 'belivrhq_subscription' || metadata?.autoRenew
+        ? { payment_options: 'card' }
+        : {}),
       meta: metadata,
     };
 

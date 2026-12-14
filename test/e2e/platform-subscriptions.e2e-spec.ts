@@ -455,7 +455,7 @@ describe('Platform subscription checkout (PostgreSQL + HTTP)', () => {
     const payment = await prisma.subscriptionPayment.findUniqueOrThrow({
       where: { reference: checkout.reference },
     });
-    expect(payment.amount).toBe(216000);
+    expect(payment.amount).toBe(114000);
     expect(payment.gateway).toBe('flutterwave');
     const raw = JSON.stringify({ event: 'charge.completed', data: { tx_ref: payment.reference } });
     const signature = createHmac('sha256', 'platform-webhook-test').update(raw).digest('base64');

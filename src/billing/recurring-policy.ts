@@ -5,9 +5,11 @@ import { Prisma, SubscriptionPlan, BillingCycle } from '@prisma/client';
 import { encryptStored } from '../config/stored-encryption';
 import { secretKeys } from '../config/secret-keys';
 import { PaymentVerifyResult } from '../giving/services/payment-gateway.interface';
-import { subscriptionEnd } from './plans';
+import { subscriptionEnd, SUBSCRIPTION_PRICING_REVISION } from './plans';
+import { reducedRenewalAmount } from './renewal-pricing';
 export const RECURRING_CONSENT_VERSION = '2026-12-13';
 export interface RecurringQuote {
+  pricingRevision?: string;
   enabled: true;
   trial: boolean;
   renewalAmount: number;
@@ -64,6 +66,10 @@ export async function enrollVerifiedCard(
     throw new BadRequestException(
       'A verified card tied to your billing email is required. Contact support with your payment reference.',
     );
+  const renewalAmount =
+    quote.pricingRevision === SUBSCRIPTION_PRICING_REVISION
+      ? quote.renewalAmount
+      : reducedRenewalAmount(payment.plan, payment.cycle, quote.renewalAmount);
   const id = randomUUID(),
     now = new Date();
   const key = secretKeys('INTEGRATIONS_ENCRYPTION_KEY', (name) => config.get(name))[0];
@@ -82,7 +88,8 @@ export async function enrollVerifiedCard(
       plan: payment.plan,
       cycle: payment.cycle,
       currency: payment.currency,
-      amount: quote.renewalAmount,
+      amount: renewalAmount,
+      pricing_revision: SUBSCRIPTION_PRICING_REVISION,
       billing_email: payment.billing_email!,
       token_ciphertext: encryptStored(
         'INTEGRATIONS_ENCRYPTION_KEY',
@@ -111,7 +118,8 @@ export async function enrollVerifiedCard(
       plan: payment.plan,
       cycle: payment.cycle,
       currency: payment.currency,
-      amount: quote.renewalAmount,
+      amount: renewalAmount,
+      pricing_revision: SUBSCRIPTION_PRICING_REVISION,
       billing_email: payment.billing_email!,
       token_ciphertext: encryptStored(
         'INTEGRATIONS_ENCRYPTION_KEY',

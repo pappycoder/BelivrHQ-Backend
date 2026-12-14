@@ -931,7 +931,7 @@ describe('Platform subscriptions', () => {
       });
       expect(quote).toMatchObject({
         intent: 'upgrade',
-        amount: 5,
+        amount: 3,
         renewBy: '2026-10-31T00:00:00.000Z',
       });
       expect(prisma.platformSubscription.update).not.toHaveBeenCalled();
@@ -985,14 +985,14 @@ describe('Platform subscriptions', () => {
       currency: 'NGN',
     };
     const quoted = await service.quote('church-a', dto);
-    expect(quoted.amount).toBe(15002);
+    expect(quoted.amount).toBe(7501);
     jest
       .spyOn(pricing, 'exchange')
       .mockResolvedValue({ rate: 2000, updatedAt: new Date().toISOString() });
     await service.checkout('church-a', 'admin@example.org', { ...dto, quoteId: quoted.quoteId });
     expect(gateway.initializeTransaction).toHaveBeenCalledWith(
       expect.any(String),
-      15002,
+      7501,
       expect.any(String),
       expect.any(Object),
       { callbackUrl: 'https://belivrhq.example/subscription?payment_window=1', currency: 'NGN' },
@@ -1000,9 +1000,9 @@ describe('Platform subscriptions', () => {
     expect(prisma.subscriptionPayment.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          amount: 15002,
+          amount: 7501,
           currency: 'NGN',
-          pricing_snapshot: expect.objectContaining({ exchangeRate: 1500.111, usdAmount: 10 }),
+          pricing_snapshot: expect.objectContaining({ exchangeRate: 1500.111, usdAmount: 5 }),
         }),
       }),
     );
