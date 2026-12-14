@@ -86,7 +86,7 @@ provider approves collections in those currencies:
 
 ```
 SUBSCRIPTION_PAYSTACK_CURRENCIES=NGN
-SUBSCRIPTION_FLUTTERWAVE_CURRENCIES=NGN
+SUBSCRIPTION_FLUTTERWAVE_CURRENCIES=USD,NGN
 ```
 
 For an approved USD account, use `NGN,USD`. Flutterwave can also list the supported

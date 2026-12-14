@@ -64,6 +64,8 @@ test('refuses missing credentials, unreviewed projects and unapproved charging b
     { VERCEL_PROJECT_ID: 'prj_other' },
     { GITHUB_REF_NAME: 'feature' },
     { SUBSCRIPTION_AUTORENEW_ENABLED: 'true' },
+    { SUBSCRIPTION_FLUTTERWAVE_CURRENCIES: 'USD,BTC' },
+    { SUBSCRIPTION_FLUTTERWAVE_CURRENCIES: '' },
   ])
     await assert.rejects(() =>
       configureBillingJobs(
@@ -133,4 +135,23 @@ test('refuses unconfirmed runtime settings before provisioning secrets', async (
     );
     assert.equal(calls, 1);
   }
+});
+
+test('configures approved USD and NGN collections without enabling automatic charging', async () => {
+  const rows = [];
+  const result = await configureBillingJobs(
+    { ...base, SUBSCRIPTION_FLUTTERWAVE_CURRENCIES: 'USD,NGN' },
+    async (_url, options) => {
+      const body = JSON.parse(options.body);
+      if (options.method === 'PATCH') return { ok: true, json: async () => ({ id: profile.projectId, accountId: profile.orgId, resourceConfig: body.resourceConfig }) };
+      rows.push(...body);
+      return { ok: true, json: async () => ({ created: [] }) };
+    },
+    () => {},
+  );
+  assert.equal(result.automaticChargesEnabled, false);
+  assert.deepEqual(rows.find(row => row.key === 'SUBSCRIPTION_FLUTTERWAVE_CURRENCIES'), {
+    key: 'SUBSCRIPTION_FLUTTERWAVE_CURRENCIES', value: 'USD,NGN', type: 'encrypted', target: ['preview'],
+  });
+  assert.equal(rows.find(row => row.key === 'FLUTTERWAVE_NOAUTH_APPROVED').value, 'false');
 });

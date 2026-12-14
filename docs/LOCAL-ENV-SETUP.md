@@ -7,7 +7,7 @@ The backend loads `BelivrHQ-Backend/.env`; the web app loads `BelivrHQ-Web/.env.
 1. Open your Flutterwave **test-mode** dashboard and copy the v3 test secret key into backend `FLUTTERWAVE_SECRET_KEY`. Never put it in a `NEXT_PUBLIC_` setting. The current server-hosted checkout does not consume Flutterwave public or encryption keys.
 2. Set backend `FLUTTERWAVE_WEBHOOK_SECRET` to a random secret hash, and save the identical value in the test dashboard webhook settings. This is different from the API key. A fresh hash can be generated with `openssl rand -hex 32`; keep the output private.
 3. Register `https://YOUR-PUBLIC-API/api/v1/billing/webhooks/flutterwave` as the subscription webhook. A local API needs a public HTTPS tunnel for Flutterwave callbacks. Set `PUBLIC_API_URL` to that origin without `/api/v1`; keep `WEB_URL` pointed at the frontend used for checkout.
-4. Restart the backend. Use Plan & Billing to start a test payment. `SUBSCRIPTION_FLUTTERWAVE_CURRENCIES=NGN` is the conservative default. Add other collection currencies only after enabling them on the merchant account.
+4. Restart the backend. Use Plan & Billing to start a test payment. `SUBSCRIPTION_FLUTTERWAVE_CURRENCIES=USD,NGN` matches the owner-confirmed USD and NGN card collection currencies. Add other collection currencies only after enabling them on the merchant account.
 
 Environment gateway credentials cover **BelivrHQ subscriptions**. Church giving and paid events require that church's own Flutterwave account and payment channel under Settings → Integrations; they do not inherit the platform key. Test payments can update subscription/giving records in the connected database, so choose a designated test church.
 
