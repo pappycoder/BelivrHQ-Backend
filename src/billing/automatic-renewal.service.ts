@@ -1,3 +1,4 @@
+import { currentRenewalMandate } from './renewal-pricing';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
@@ -23,7 +24,7 @@ export class AutomaticRenewalService {
     if (!recurringReady(this.config)) return;
     const reference = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM churches WHERE id=${churchId} FOR UPDATE`;
-      const mandate = await tx.billingMandate.findUnique({ where: { church_id: churchId } });
+      const mandate = await currentRenewalMandate(tx, churchId);
       if (
         !mandate?.enabled ||
         mandate.state !== 'active' ||

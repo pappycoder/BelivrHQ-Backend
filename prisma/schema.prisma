@@ -1934,6 +1934,7 @@ model ChurchUploadReservation {
 }
 
 model BillingMandate {
+  pricing_revision String @default("2026-12-13")
   church_id String @id
   id String @unique
   enabled Boolean @default(false)

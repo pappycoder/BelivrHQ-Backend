@@ -101,6 +101,7 @@ describe('FlutterwaveService', () => {
         redirect_url: 'http://127.0.0.1:3000/subscription?payment_window=1',
         customer: { email: 'admin@example.org' },
         customizations: { title: 'BelivrHQ', description: 'Church workspace subscription' },
+        payment_options: 'card',
       });
     });
     it('does not replace church giving or ticket merchant branding', async () => {
@@ -115,6 +116,9 @@ describe('FlutterwaveService', () => {
       });
       expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)).not.toHaveProperty(
         'customizations',
+      );
+      expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)).not.toHaveProperty(
+        'payment_options',
       );
     });
 

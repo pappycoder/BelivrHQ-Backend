@@ -1,10 +1,11 @@
 import { SubscriptionPlan, BillingCycle } from '@prisma/client';
 export { SubscriptionPlan, BillingCycle };
+export const SUBSCRIPTION_PRICING_REVISION = '2026-12-14';
 /** Server-owned USD base pricing. Enterprise requires an agreed quote. */
 export const SUBSCRIPTION_PLANS = {
-  essentials: { name: 'Essentials', monthly: 10, annual: 108 },
-  community: { name: 'Community', monthly: 20, annual: 216 },
-  network: { name: 'Network', monthly: 40, annual: 432 },
+  essentials: { name: 'Essentials', monthly: 5, annual: 57 },
+  community: { name: 'Community', monthly: 10, annual: 114 },
+  network: { name: 'Network', monthly: 20, annual: 228 },
 } as const satisfies Record<
   Exclude<SubscriptionPlan, 'enterprise'>,
   { name: string; monthly: number; annual: number }

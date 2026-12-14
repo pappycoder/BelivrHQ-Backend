@@ -144,7 +144,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     async (cycle) => {
       const { quote, result } = await checkout('essentials', cycle);
       expect(quote.amount).toBe(1);
-      expect(quote.recurring?.renewalAmount).toBe(cycle === 'annual' ? 108 : 10);
+      expect(quote.recurring?.renewalAmount).toBe(cycle === 'annual' ? 57 : 5);
       await billing.verify(id, result.reference);
       const mandate = await prisma.billingMandate.findUniqueOrThrow({ where: { church_id: id } });
       expect(mandate.trial_ends_at).toEqual(subscriptionEnd(mandate.trial_started_at!, 'monthly'));
@@ -162,11 +162,11 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
   );
   it('charges a paid plan normally, without a free month or verification refund', async () => {
     const { quote, result } = await checkout('community');
-    expect(quote.amount).toBe(20);
+    expect(quote.amount).toBe(10);
     expect(quote.recurring?.trial).toBe(false);
     await billing.verify(id, result.reference);
     expect(provider.refundVerification).not.toHaveBeenCalled();
-    expect((await billing.status(id)).renewal?.amount).toBe(20);
+    expect((await billing.status(id)).renewal?.amount).toBe(10);
   });
   it('requires explicit recurring consent before creating any provider checkout', async () => {
     const dto = {
@@ -227,7 +227,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
       const due = await makeDue();
       await Promise.all([worker.charge(id), worker.charge(id)]);
       expect(provider.chargeSavedCard).toHaveBeenCalledTimes(1);
-      expect(provider.chargeSavedCard.mock.calls[0][0].amount).toBe(cycle === 'annual' ? 108 : 10);
+      expect(provider.chargeSavedCard.mock.calls[0][0].amount).toBe(cycle === 'annual' ? 57 : 5);
       const status = await billing.status(id);
       expect(status.subscription?.paid_until).toEqual(subscriptionEnd(due, cycle));
     },
@@ -332,14 +332,14 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
       gateway: 'flutterwave',
     });
     expect(upgrade.intent).toBe('trial_upgrade');
-    expect(upgrade.amount).toBe(20);
+    expect(upgrade.amount).toBe(10);
     expect((await billing.status(id)).trialEligible).toBe(false);
   });
   it('converts the approved US$1 verification with the server quote and refunds that exact NGN amount', async () => {
     exchangeRate = 1500;
     const { quote, result } = await checkout('essentials', 'monthly', 'NGN');
     expect(quote.amount).toBe(1500);
-    expect(quote.recurring?.renewalAmount).toBe(15000);
+    expect(quote.recurring?.renewalAmount).toBe(7500);
     await billing.verify(id, result.reference);
     expect(provider.refundVerification).toHaveBeenCalledWith(String(transaction), 1500);
     const status = await billing.status(id);
@@ -373,5 +373,66 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect((await billing.status(id)).subscription?.paid_until).toEqual(
       subscriptionEnd(due, 'monthly'),
     );
+  });
+  it.each(['monthly', 'annual'] as const)(
+    'reduces legacy %s renewal once without rewriting verified payments',
+    async (cycle) => {
+      const { result } = await checkout('essentials', cycle);
+      await billing.verify(id, result.reference);
+      await prisma.billingMandate.update({
+        where: { church_id: id },
+        data: {
+          amount: cycle === 'annual' ? 108 : 10,
+          pricing_revision: '2026-12-13',
+        },
+      });
+      const amount = cycle === 'annual' ? 57 : 5;
+      expect((await billing.status(id)).renewal?.amount).toBe(amount);
+      expect((await billing.status(id)).renewal?.amount).toBe(amount);
+      expect(
+        (
+          await prisma.subscriptionPayment.findUniqueOrThrow({
+            where: { reference: result.reference },
+          })
+        ).amount,
+      ).toBe(1);
+      expect(
+        (await prisma.billingMandate.findUniqueOrThrow({ where: { church_id: id } }))
+          .pricing_revision,
+      ).toBe('2026-12-14');
+    },
+  );
+  it('reduces a legacy mandate before dispatch even when the administrator has not viewed billing', async () => {
+    const { result } = await checkout();
+    await billing.verify(id, result.reference);
+    await prisma.billingMandate.update({
+      where: { church_id: id },
+      data: { amount: 10, pricing_revision: '2026-12-13' },
+    });
+    await makeDue();
+    await worker.charge(id);
+    expect(provider.chargeSavedCard).toHaveBeenCalledWith(expect.objectContaining({ amount: 5 }));
+  });
+  it('does not reprice an already-processing payment or reactivate cancellation', async () => {
+    const { result } = await checkout();
+    await billing.verify(id, result.reference);
+    await prisma.billingMandate.update({
+      where: { church_id: id },
+      data: {
+        amount: 10,
+        pricing_revision: '2026-12-13',
+        state: 'processing',
+        attempt_reference: 'existing-attempt',
+      },
+    });
+    expect((await billing.status(id)).renewal?.amount).toBe(10);
+    await prisma.billingMandate.update({
+      where: { church_id: id },
+      data: { state: 'cancelled', enabled: false, attempt_reference: null },
+    });
+    const renewal = (await billing.status(id)).renewal;
+    expect(renewal).toMatchObject({ amount: 5, enabled: false, state: 'cancelled' });
+    await worker.charge(id);
+    expect(provider.chargeSavedCard).not.toHaveBeenCalled();
   });
 });
