@@ -268,7 +268,7 @@ describe('Attendance identities and sermon URL persistence with PostgreSQL', () 
       user,
     );
     expect(await sermons.getSermon(record.sermonId, church)).toMatchObject({
-      audioUrl: uploaded,
+      audioUrl: '/api/backend/media/files/' + assetId,
       videoUrl: external,
     });
     await sermons.updateSermon(
