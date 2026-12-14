@@ -143,6 +143,17 @@ describe('USD subscription prices and FX', () => {
     expect((await configured.catalog('USD')).currencies).toEqual(['USD', 'NGN', 'EUR']);
     expect((await service.catalog('USD')).currencies).toEqual(['USD', 'NGN']);
   });
+  it('allows the owner-confirmed USD and NGN collection configuration', async () => {
+    const configured = new SubscriptionPricingService(
+      redis as unknown as RedisService,
+      new ConfigService({ SUBSCRIPTION_FLUTTERWAVE_CURRENCIES: 'USD,NGN' }),
+    );
+    expect(configured.gatewayCurrencies('flutterwave')).toEqual(['USD', 'NGN']);
+    expect(() => configured.assertGatewayCurrency('flutterwave', 'USD')).not.toThrow();
+    expect(() => configured.assertGatewayCurrency('flutterwave', 'NGN')).not.toThrow();
+    expect((await configured.catalog('USD')).plans[0]).toMatchObject({ monthly: 5, annual: 57 });
+    expect(() => configured.assertGatewayCurrency('flutterwave', 'EUR')).toThrow('not enabled');
+  });
   it('only enables explicitly configured merchant currencies', () => {
     expect(service.gatewayCurrencies('paystack')).toEqual(['NGN']);
     expect(() => service.assertGatewayCurrency('paystack', 'USD')).toThrow('not enabled');

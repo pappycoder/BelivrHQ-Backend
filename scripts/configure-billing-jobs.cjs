@@ -13,6 +13,10 @@ async function configureBillingJobs(env, request = fetch, checkHead = assertCurr
     (enabled === 'true' && approved !== 'true')
   )
     throw new ReleaseError('Invalid automatic-payment approval configuration.');
+  // Owner-confirmed card collection currencies; independent of NOAUTH renewal approval.
+  const currencies = env.SUBSCRIPTION_FLUTTERWAVE_CURRENCIES;
+  if (currencies !== undefined && !/^(USD|NGN)(,(USD|NGN))*$/.test(currencies))
+    throw new ReleaseError('Invalid reviewed subscription collection currencies.');
   checkHead(env);
   const runtimeResponse = await request(
     `https://api.vercel.com/v9/projects/${env.VERCEL_PROJECT_ID}?teamId=${env.VERCEL_ORG_ID}`,
@@ -41,6 +45,7 @@ async function configureBillingJobs(env, request = fetch, checkHead = assertCurr
     { key: 'CRON_SECRET', value: secret },
     { key: 'SUBSCRIPTION_AUTORENEW_ENABLED', value: enabled },
     { key: 'FLUTTERWAVE_NOAUTH_APPROVED', value: approved },
+    ...(currencies ? [{ key: 'SUBSCRIPTION_FLUTTERWAVE_CURRENCIES', value: [...new Set(currencies.split(','))].join(',') }] : []),
   ].map((item) => ({ ...item, type: 'encrypted', target: [target.environment] }));
   const response = await request(
     `https://api.vercel.com/v10/projects/${env.VERCEL_PROJECT_ID}/env?teamId=${env.VERCEL_ORG_ID}&upsert=true`,

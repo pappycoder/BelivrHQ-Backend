@@ -16,7 +16,7 @@ Copy `.env.example` to `.env` and configure the required connections. The active
 | `SUPABASE_PRIVATE_STORAGE_BUCKET` | `media-private` |
 | `RESEND_FROM` | `noreply@churchos.app`; override with a verified sender when needed |
 | `SUBSCRIPTION_PAYSTACK_CURRENCIES` | `NGN` |
-| `SUBSCRIPTION_FLUTTERWAVE_CURRENCIES` | `NGN` |
+| `SUBSCRIPTION_FLUTTERWAVE_CURRENCIES` | `USD,NGN` (owner-confirmed card collection) |
 | `ENABLE_SMS_FALLBACK` | Off; explicit `true` enables fallback through the church's SMS account |
 | `ASK_BELIVRHQ_AI_ENABLED` | Off |
 | `ASK_BELIVRHQ_CHURCH_DAILY_USD` | `0.25` |
