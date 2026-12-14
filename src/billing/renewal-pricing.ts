@@ -10,17 +10,13 @@ const previousPrices = {
 /** Reduce the agreed local amount without re-fetching FX or increasing consented charges. */
 export function reducedRenewalAmount(plan: SubscriptionPlan, cycle: BillingCycle, amount: number) {
   if (plan === 'enterprise') return amount;
-  return Math.min(
-    amount,
-    Math.max(
-      1,
-      new Prisma.Decimal(amount)
-        .mul(SUBSCRIPTION_PLANS[plan][cycle])
-        .div(previousPrices[plan][cycle])
-        .floor()
-        .toNumber(),
-    ),
-  );
+  const adjusted = new Prisma.Decimal(amount)
+    .mul(SUBSCRIPTION_PLANS[plan][cycle])
+    .div(previousPrices[plan][cycle]);
+  // Monthly prices halve exactly; ceil(ceil(old USD * FX) / 2) matches
+  // the new catalog. Annual legacy FX rounding is ambiguous: favour the customer.
+  const rounded = cycle === 'monthly' ? adjusted.ceil() : adjusted.floor();
+  return Math.min(amount, Math.max(1, rounded.toNumber()));
 }
 
 /** Optimistic identity/version checks preserve concurrent cancellation, replacement and dispatch. */

@@ -14,6 +14,8 @@ describe('Future renewal price reductions', () => {
   });
   it('rounds legacy local amounts in the customer’s favour without new FX', () => {
     expect(reducedRenewalAmount('essentials', 'monthly', 15002)).toBe(7501);
+    expect(reducedRenewalAmount('essentials', 'monthly', 9)).toBe(5);
+    expect(reducedRenewalAmount('essentials', 'monthly', 7)).toBe(4);
     expect(reducedRenewalAmount('essentials', 'annual', 162012)).toBe(85506);
     expect(reducedRenewalAmount('essentials', 'annual', 1)).toBe(1);
   });
