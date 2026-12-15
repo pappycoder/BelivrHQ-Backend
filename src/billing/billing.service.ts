@@ -3,6 +3,7 @@ import { currentRenewalMandate } from './renewal-pricing';
 import { verificationRefundState } from '../giving/services/verification-refund-state';
 import {
   enrollVerifiedCard,
+  verifiedCardEmailMatches,
   RECURRING_CONSENT_VERSION,
   requireVerifiedCardSetup,
   cardSetupReady,
@@ -998,7 +999,12 @@ export class BillingService {
       (verified.channel !== 'card' ||
         !verified.card?.token ||
         !/^\d{4}$/.test(verified.card.last4) ||
-        verified.customerEmail.toLowerCase() !== payment.billing_email?.toLowerCase())
+        !verifiedCardEmailMatches(
+          this.config,
+          payment.gateway,
+          payment.billing_email,
+          verified.customerEmail,
+        ))
     ) {
       await this.prisma.subscriptionPayment.update({
         where: { reference },
