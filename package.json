@@ -84,7 +84,9 @@
     "recovery:backup": "node scripts/recovery-backup.cjs",
     "launch:alert": "node scripts/launch-alert.cjs",
     "launch:capacity": "node scripts/launch-capacity.mjs",
-    "launch:test": "node --test test/ops/launch-alert.test.cjs test/load/config.test.mjs"
+    "launch:test": "node --test test/ops/launch-alert.test.cjs test/load/config.test.mjs",
+    "test:account-deletion:prepare": "node test/ops/prepare-account-deletion.cjs",
+    "test:account-deletion": "node --test test/ops/account-deletion.test.cjs"
   },
   "prisma": {
     "seed": "ts-node --project tsconfig.seed.json prisma/seed.ts"

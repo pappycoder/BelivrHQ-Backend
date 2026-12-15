@@ -179,6 +179,23 @@ describe('MediaService', () => {
     });
   });
 
+  it('rejects multipart sermon uploads without creating an asset or storage request', async () => {
+    await expect(
+      service.uploadFile(
+        {
+          originalname: 'recording.mp3',
+          mimetype: 'audio/mpeg',
+          buffer: Buffer.from('4944330000', 'hex'),
+          size: 5,
+        } as never,
+        'sermons',
+        mockChurchId,
+        'user',
+      ),
+    ).rejects.toThrow('links only');
+    expect(prisma.mediaAsset.create).not.toHaveBeenCalled();
+    expect(storageFrom).not.toHaveBeenCalled();
+  });
   describe('validateFile (via uploadFile)', () => {
     it('keeps the original recording name searchable while using a random storage path', async () => {
       storageFrom.mockReturnValue({
@@ -196,7 +213,7 @@ describe('MediaService', () => {
           buffer: Buffer.from('4944330000', 'hex'),
           size: 5,
         } as never,
-        'sermons',
+        'uploads',
         mockChurchId,
         'uploader',
         { is_admin_hq: true } as never,
@@ -204,11 +221,11 @@ describe('MediaService', () => {
       expect(prisma.mediaAsset.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           filename: 'Sunday Message.mp3',
-          folder: 'sermons',
+          folder: 'uploads',
           mime_type: 'audio/mpeg',
         }),
       });
-      expect(result.path).toMatch(new RegExp(`^sermons/${mockChurchId}/[a-f0-9-]+\\.mp3$`));
+      expect(result.path).toMatch(new RegExp(`^uploads/${mockChurchId}/[a-f0-9-]+\\.mp3$`));
       expect(result.url).toContain(`/api/backend/media/files/${result.assetId}`);
     });
     it('should throw BadRequestException if no file provided', async () => {
