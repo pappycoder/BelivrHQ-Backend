@@ -485,6 +485,21 @@ export class EventsService {
       throw new NotFoundException('Event not found');
     }
 
+    const tickets = await this.prisma.ticket.findMany({
+      where: { event_id: eventId },
+      select: { id: true, price_paid: true, transaction_id: true, payment_reference: true },
+    });
+    if (
+      tickets.some(
+        (ticket) =>
+          (ticket.price_paid ?? 0) > 0 || ticket.transaction_id || ticket.payment_reference,
+      )
+    ) {
+      throw new ConflictException(
+        'This event has paid tickets. Archive it instead of deleting it.',
+      );
+    }
+
     if (existing._count.registrations > 0) {
       throw new BadRequestException(
         `Cannot delete event with ${existing._count.registrations} registration(s). Cancel registrations first.`,
@@ -508,7 +523,7 @@ export class EventsService {
       entity: 'event',
       action: 'DELETE',
       entityId: eventId,
-      oldValues: { title: existing.title },
+      oldValues: { title: existing.title, tickets },
     });
 
     this.logger.log(`Event deleted: ${eventId}`);
@@ -960,6 +975,22 @@ export class EventsService {
 
     if (!tier) {
       throw new NotFoundException('Ticket tier not found');
+    }
+
+    const paidTickets = await this.prisma.ticket.count({
+      where: {
+        event_id: eventId,
+        OR: [
+          { price_paid: { gt: 0 } },
+          { transaction_id: { not: null } },
+          { payment_reference: { not: null } },
+        ],
+      },
+    });
+    if (paidTickets > 0) {
+      throw new ConflictException(
+        'This event has paid tickets. Archive the ticket tier instead of deleting it.',
+      );
     }
 
     const registrationCount = await this.prisma.eventRegistration.count({

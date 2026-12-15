@@ -884,7 +884,10 @@ export class MediaService {
 
   private validateFolder(folder: string, viewer?: ViewerScope | null) {
     assertSermonLinkOnly(folder);
-    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(folder))
+    if (
+      !/^[a-zA-Z0-9_-]{1,80}$/.test(folder) ||
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(folder)
+    )
       throw new BadRequestException('Use a simple folder name');
     if (folder === 'churches' && viewer && !viewer.permissions?.includes('church_settings:update'))
       throw new ForbiddenException('Branding permission is required');

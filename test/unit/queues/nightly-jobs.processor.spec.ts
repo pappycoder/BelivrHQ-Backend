@@ -42,8 +42,10 @@ function createPrismaMock() {
       return fn(new Proxy({} as Record<string, unknown>, txHandler));
     });
 
+  const $queryRaw = jest.fn().mockResolvedValue([{ id: 'active-church' }]);
   const handler: ProxyHandler<Record<string, unknown>> = {
     get(_target, prop: string) {
+      if (prop === '$queryRaw') return $queryRaw;
       if (prop === '$transaction') return $transaction;
       return ensureModel(prop);
     },
@@ -226,4 +228,12 @@ describe('NightlyJobsProcessor', () => {
       expect(greeting).toBeNull();
     });
   });
+});
+
+it('does not dispatch schedules for a frozen church', async () => {
+  (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+  model('recurringGiving').findMany.mockResolvedValue([{ id: 'rg-1' }]);
+  const result = await processor.process(makeJob());
+  expect(result.recurringChargesDispatched).toBe(0);
+  expect(recurringQueue.add).not.toHaveBeenCalled();
 });

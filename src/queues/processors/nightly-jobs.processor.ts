@@ -117,6 +117,11 @@ export class NightlyJobsProcessor extends WorkerHost {
   private async dispatchRecurringCharges(churchId: string): Promise<number> {
     const now = new Date();
 
+    const eligible = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM churches c WHERE c.id=${churchId} AND c.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM account_deletions d WHERE d.kind='church' AND d.target_id=c.id)`;
+    if (!eligible.length) return 0;
+
     const dueCharges = await this.prisma.recurringGiving.findMany({
       where: {
         church_id: churchId,

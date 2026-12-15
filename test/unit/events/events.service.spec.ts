@@ -69,8 +69,33 @@ describe('EventsService', () => {
     created_at: new Date('2026-07-20T10:00:00.000Z'),
   };
 
+  it.each([
+    { price_paid: 5, transaction_id: null, payment_reference: null },
+    { price_paid: 0, transaction_id: 'transaction', payment_reference: null },
+    { price_paid: 0, transaction_id: null, payment_reference: 'payment' },
+  ])('preserves paid walk-in tickets on ordinary event delete (%p)', async (ticket) => {
+    prisma.event.findFirst.mockResolvedValue({ ...mockEvent, _count: { registrations: 0 } });
+    prisma.ticket.findMany.mockResolvedValue([{ id: 'ticket', ...ticket }]);
+    await expect(service.deleteEvent(mockEventId, mockChurchId, mockUserId)).rejects.toThrow(
+      'Archive',
+    );
+    expect(prisma.event.delete).not.toHaveBeenCalled();
+  });
+
+  it('preserves tier price history when the event has sold tickets', async () => {
+    prisma.event.findFirst.mockResolvedValue(mockEvent);
+    prisma.eventTicketTier.findFirst.mockResolvedValue({ id: 'tier', name: 'Adult' });
+    prisma.ticket.count.mockResolvedValue(1);
+    await expect(
+      service.deleteTicketTier(mockEventId, 'tier', mockChurchId, mockUserId),
+    ).rejects.toThrow('Archive');
+    expect(prisma.eventTicketTier.delete).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     prisma = createPrismaMock();
+    prisma.ticket.findMany.mockResolvedValue([]);
+    prisma.ticket.count.mockResolvedValue(0);
     prisma.platformSubscription.findUnique.mockResolvedValue({
       plan: 'network',
       paid_until: new Date(Date.now() + 86400000),

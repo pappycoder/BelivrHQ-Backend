@@ -38,12 +38,19 @@ describe('GivingService - Recurring Giving', () => {
 
   function createPrismaMock() {
     const models: Record<string, Record<string, jest.Mock>> = {};
-    const $transactionMock = jest.fn();
+    const $transactionMock = jest.fn().mockImplementation((callback) => callback(prisma));
+    const $queryRawMock = jest
+      .fn()
+      .mockImplementation((sql: TemplateStringsArray) =>
+        Promise.resolve(
+          sql.join('').includes('FROM churches') ? [{ id: mockChurchId, archived_at: null }] : [],
+        ),
+      );
 
     const handler: ProxyHandler<Record<string, unknown>> = {
       get(_target, prop: string) {
         if (prop === '$transaction') return $transactionMock;
-        if (prop === '$queryRaw') return jest.fn().mockResolvedValue([]);
+        if (prop === '$queryRaw') return $queryRawMock;
         if (!models[prop]) {
           models[prop] = {
             findMany: jest.fn(),
@@ -707,6 +714,36 @@ describe('GivingService - Recurring Giving', () => {
   });
 
   describe('processRecurringCharge', () => {
+    it.each(['missing', 'archived', 'deleting'])(
+      'never calls the gateway for a %s church',
+      async (state) => {
+        const query = prisma.$queryRaw as jest.Mock;
+        query.mockResolvedValueOnce(
+          state === 'missing'
+            ? []
+            : [{ id: mockChurchId, archived_at: state === 'archived' ? new Date() : null }],
+        );
+        if (state === 'deleting') query.mockResolvedValueOnce([{ id: 'deletion-job' }]);
+        model('recurringGiving').findUnique.mockResolvedValue(mockRecurring);
+        await expect(service.processRecurringCharge(mockRecurringId, mockChurchId)).resolves.toBe(
+          false,
+        );
+        expect(paystack.chargeAuthorization).not.toHaveBeenCalled();
+        expect(model('transaction').create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not charge an already advanced schedule from a stale queued job', async () => {
+      model('recurringGiving').findUnique.mockResolvedValue({
+        ...mockRecurring,
+        next_charge_date: new Date(Date.now() + 86400000),
+      });
+      await expect(service.processRecurringCharge(mockRecurringId, mockChurchId)).resolves.toBe(
+        false,
+      );
+      expect(paystack.chargeAuthorization).not.toHaveBeenCalled();
+    });
+
     it('should process a successful recurring charge', async () => {
       model('recurringGiving').findUnique.mockResolvedValue(mockRecurring);
       paystack.chargeAuthorization.mockResolvedValue({
