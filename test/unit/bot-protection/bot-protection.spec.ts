@@ -253,6 +253,8 @@ describe('bot protection with real signed ALTCHA proofs', () => {
     ['POST', '/auth/register'],
     ['POST', '/auth/login'],
     ['POST', '/auth/login/2fa'],
+    ['POST', '/auth/email/verify'],
+    ['POST', '/auth/email/resend'],
     ['POST', '/auth/forgot-password'],
     ['PATCH', '/auth/reset-password'],
     ['POST', '/auth/accept-invitation'],

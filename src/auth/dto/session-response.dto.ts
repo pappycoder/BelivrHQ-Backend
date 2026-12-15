@@ -8,7 +8,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 export class LoginResponseDto {
   @ApiPropertyOptional({
     description:
-      'JWT access token. Absent when two-factor authentication is required: call /auth/login/2fa with the authenticator code and challengeToken to complete sign-in.',
+      'JWT access token. Absent during email verification or two-factor authentication. For two-factor authentication, call /auth/login/2fa with the authenticator code and challengeToken to complete sign-in.',
     example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
   })
   accessToken?: string;
@@ -19,6 +19,17 @@ export class LoginResponseDto {
     example: true,
   })
   requiresTwoFactor?: boolean;
+
+  @ApiPropertyOptional()
+  requiresEmailVerification?: boolean;
+  @ApiPropertyOptional()
+  verificationEmail?: string;
+  @ApiPropertyOptional()
+  verificationCodeLength?: number;
+  @ApiPropertyOptional()
+  verificationExpiresAt?: number;
+  @ApiPropertyOptional()
+  resendAfterSeconds?: number;
 
   @ApiPropertyOptional({
     description:
