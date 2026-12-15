@@ -253,7 +253,6 @@ describe('bot protection with real signed ALTCHA proofs', () => {
     ['POST', '/auth/register'],
     ['POST', '/auth/login'],
     ['POST', '/auth/login/2fa'],
-    ['POST', '/auth/email/resend'],
     ['POST', '/auth/forgot-password'],
     ['PATCH', '/auth/reset-password'],
     ['POST', '/auth/accept-invitation'],
@@ -267,6 +266,8 @@ describe('bot protection with real signed ALTCHA proofs', () => {
 
   it.each([
     ['POST', '/auth/refresh'],
+    // Resend uses a password-issued, account-bound capability and fixed-window limits.
+    ['POST', '/auth/email/resend'],
     ['POST', '/giving/webhook/paystack'],
     ['GET', '/forms/public/token-a/meta'],
     ['PATCH', '/members/user-a'],
