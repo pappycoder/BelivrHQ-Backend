@@ -25,7 +25,11 @@ export class LoginResponseDto {
   @ApiPropertyOptional()
   verificationEmail?: string;
   @ApiPropertyOptional()
-  verificationCodeLength?: number;
+  verificationMethod?: 'link';
+  @ApiPropertyOptional()
+  verificationEmailSent?: boolean;
+  @ApiPropertyOptional({ enum: ['sent', 'rate_limited', 'unavailable'] })
+  verificationDelivery?: 'sent' | 'rate_limited' | 'unavailable';
   @ApiPropertyOptional()
   verificationExpiresAt?: number;
   @ApiPropertyOptional()

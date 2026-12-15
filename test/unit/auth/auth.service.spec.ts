@@ -29,7 +29,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { RegisterDto } from '../../../src/auth/dto/register.dto';
-import { EmailVerificationDto } from '../../../src/auth/dto/email-verification.dto';
+import { EmailVerificationResendDto } from '../../../src/auth/dto/email-verification.dto';
 import { LoginDto } from '../../../src/auth/dto/login.dto';
 import { hashTwoFactorCode } from '../../../src/profile/two-factor.util';
 
@@ -38,6 +38,7 @@ describe('AuthService', () => {
   let prisma: Record<string, unknown> & { $transaction: jest.Mock };
   let signUpMock: jest.Mock;
   let signInMock: jest.Mock;
+  let resendSignupMock: jest.Mock;
   let updateUserMock: jest.Mock;
   let getUserByIdMock: jest.Mock;
   let adminUpdateUserByIdMock: jest.Mock;
@@ -124,6 +125,7 @@ describe('AuthService', () => {
 
     signUpMock = jest.fn();
     signInMock = jest.fn();
+    resendSignupMock = jest.fn().mockResolvedValue({ error: null });
     updateUserMock = jest.fn();
     refreshSessionMock = jest.fn();
     resetPasswordForEmailMock = jest.fn();
@@ -142,6 +144,7 @@ describe('AuthService', () => {
           auth: {
             signUp: signUpMock,
             signInWithPassword: signInMock,
+            resend: resendSignupMock,
             refreshSession: refreshSessionMock,
             resetPasswordForEmail: resetPasswordForEmailMock,
             verifyOtp: getUserByIdMock,
@@ -444,16 +447,10 @@ describe('AuthService', () => {
 
   // ─── LOGIN ─────────────────────────────────────────────────────────
 
-  describe('email verification gate', () => {
+  describe('confirmation-link verification', () => {
     let now: number;
     let state: Map<string, { value: unknown; expires: number }>;
     const credentials = { email: 'admin@example.org', password: 'ValidPassword123!' };
-    const code = '042819';
-    const providerSession = {
-      access_token: 'verified-token',
-      refresh_token: 'verified-refresh',
-      expires_at: 1900000000,
-    };
     beforeEach(() => {
       now = 1800000000000;
       jest.spyOn(Date, 'now').mockImplementation(() => now);
@@ -474,272 +471,165 @@ describe('AuthService', () => {
         });
         return value;
       });
-      redis.del.mockImplementation(async (key: string) => {
-        state.delete(key);
-      });
-      redis.consume.mockImplementation(async (key: string) => {
-        const value = read(key);
-        state.delete(key);
-        return value;
-      });
       signInMock.mockResolvedValue({
         data: { user: null, session: null },
         error: { code: 'email_not_confirmed', message: 'Email not confirmed' },
       });
       model(prisma, 'profile').findFirst.mockResolvedValue({ user_id: mockUserId });
-      model(prisma, 'profile').findUnique.mockResolvedValue({
-        id: mockProfileId,
-        church_id: mockChurchId,
-        role: ['church_admin'],
-        church: { name: 'Grace Church' },
-      });
-      resetPasswordForEmailMock.mockResolvedValue({
-        data: {
-          user: { id: mockUserId, email: credentials.email },
-          properties: { email_otp: code, verification_type: 'signup' },
-        },
-        error: null,
-      });
-      getUserByIdMock.mockResolvedValue({
-        data: {
-          user: {
-            id: mockUserId,
-            email: credentials.email,
-            email_confirmed_at: '2026-12-15T00:00:00Z',
-          },
-          session: providerSession,
-        },
-        error: null,
-      });
     });
     afterEach(() => jest.restoreAllMocks());
-    async function begin() {
-      return service.login(credentials);
-    }
-    it('returns only an opaque challenge and masked email after the password check', async () => {
+    const begin = () => service.login(credentials);
+    it('automatically resends the existing confirmation link after the correct password, without a workspace session', async () => {
       const result = await begin();
       expect(result).toMatchObject({
         requiresEmailVerification: true,
+        verificationMethod: 'link',
         verificationEmail: 'ad***@example.org',
+        verificationEmailSent: true,
+        verificationDelivery: 'sent',
         resendAfterSeconds: 60,
-        verificationExpiresAt: now + 600000,
+      });
+      expect(resendSignupMock).toHaveBeenCalledWith({
+        type: 'signup',
+        email: credentials.email,
+        options: { emailRedirectTo: 'https://church-os-web.vercel.app/login' },
       });
       expect(result).not.toHaveProperty('accessToken');
       expect(result).not.toHaveProperty('refreshToken');
-      expect(result).not.toHaveProperty('email');
       expect(JSON.stringify([...state.values()])).not.toContain(credentials.password);
-      expect(JSON.stringify([...state.values()])).not.toContain(code);
-      expect(resend.sendEmail).toHaveBeenCalledWith(
-        credentials.email,
-        'Verify your BelivrHQ email',
-        expect.stringContaining(code),
-        '',
-        undefined,
-        expect.any(Object),
-      );
+      expect(resend.sendEmail).not.toHaveBeenCalled();
+      expect(resetPasswordForEmailMock).not.toHaveBeenCalled();
       expect(adminUpdateUserByIdMock).not.toHaveBeenCalled();
       expect(audit.log).not.toHaveBeenCalled();
     });
-    it('confirms through Supabase then issues the normal approved session only once', async () => {
-      const result = await begin();
-      const input = { challengeToken: result.challengeToken!, code };
-      expect(await service.verifyEmail(input)).toMatchObject({
-        accessToken: 'verified-token',
-        userId: mockUserId,
-      });
-      expect(getUserByIdMock).toHaveBeenCalledWith({
-        email: credentials.email,
-        token: code,
-        type: 'signup',
-      });
-      await expect(service.verifyEmail(input)).rejects.toThrow('expired');
-      expect(getUserByIdMock).toHaveBeenCalledTimes(1);
-      expect(adminUpdateUserByIdMock).not.toHaveBeenCalled();
-    });
-    it('consumes concurrent correct submissions once before provider verification', async () => {
-      const result = await begin();
-      const input = { challengeToken: result.challengeToken!, code };
-      const results = await Promise.allSettled([
-        service.verifyEmail(input),
-        service.verifyEmail(input),
-      ]);
-      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-      expect(getUserByIdMock).toHaveBeenCalledTimes(1);
-    });
-    it('supports the provider eight-digit code configuration', async () => {
-      resetPasswordForEmailMock.mockResolvedValue({
-        data: {
-          user: { id: mockUserId, email: credentials.email },
-          properties: { email_otp: '12345678', verification_type: 'signup' },
-        },
-        error: null,
-      });
-      const result = await begin();
-      expect(result.verificationCodeLength).toBe(8);
-      expect(
-        await service.verifyEmail({ challengeToken: result.challengeToken!, code: '12345678' }),
-      ).toMatchObject({ accessToken: 'verified-token' });
-    });
-    it.each([
-      { challengeToken: 'not-a-uuid', code: '123456' },
-      { challengeToken: '5d952169-0d95-4f73-bae7-f96b354ac007', code: '<script>' },
-      {
-        challengeToken: '5d952169-0d95-4f73-bae7-f96b354ac007',
-        code: '123456',
-        email: 'other@example.org',
-      },
-    ])('rejects malformed or identity-overriding verification input: %j', async (input) => {
-      const errors = await validate(plainToInstance(EmailVerificationDto, input), {
-        whitelist: true,
-        forbidNonWhitelisted: true,
-      });
-      expect(errors.length).toBeGreaterThan(0);
-    });
-    it('keeps authenticator MFA required after confirming the email', async () => {
-      model(prisma, 'profile').findUnique.mockResolvedValue({
-        authenticator: { revision: 'revision-1' },
-      });
-      const result = await begin();
-      const response = await service.verifyEmail({ challengeToken: result.challengeToken!, code });
-      expect(response).toMatchObject({
-        requiresTwoFactor: true,
-        twoFactorMethod: 'authenticator',
-        email: credentials.email,
-      });
-      expect(response).not.toHaveProperty('accessToken');
-      expect(audit.log).not.toHaveBeenCalled();
-    });
-    it('rejects an expired challenge without calling the provider', async () => {
-      const result = await begin();
-      now += 600001;
-      await expect(
-        service.verifyEmail({ challengeToken: result.challengeToken!, code }),
-      ).rejects.toThrow('expired');
-      expect(getUserByIdMock).not.toHaveBeenCalled();
-    });
-    it('bounds guesses and does not reset attempts on resend', async () => {
-      const result = await begin();
-      for (let i = 0; i < 5; i++)
-        await expect(
-          service.verifyEmail({ challengeToken: result.challengeToken!, code: '000000' }),
-        ).rejects.toThrow('Invalid or expired');
-      now += 61000;
-      const next = await service.resendEmailVerification({
-        challengeToken: result.challengeToken!,
-      });
-      await expect(
-        service.verifyEmail({ challengeToken: next.challengeToken!, code }),
-      ).rejects.toMatchObject({ status: 429 });
-      expect(getUserByIdMock).not.toHaveBeenCalled();
-    });
-    it('rate-limits new logins and resends and invalidates the previous challenge', async () => {
-      const result = await begin();
-      await expect(begin()).rejects.toMatchObject({ status: 429 });
-      await expect(
-        service.resendEmailVerification({ challengeToken: result.challengeToken! }),
-      ).rejects.toMatchObject({ status: 429 });
-      expect(resend.sendEmail).toHaveBeenCalledTimes(1);
-      now += 61000;
-      const next = await service.resendEmailVerification({
-        challengeToken: result.challengeToken!,
-      });
-      expect(next.challengeToken).not.toBe(result.challengeToken);
-      await expect(
-        service.verifyEmail({ challengeToken: result.challengeToken!, code }),
-      ).rejects.toThrow('expired');
-    });
-    it('rejected logins cannot extend the original sixty-second cooldown', async () => {
+    it('keeps sign-in gated during cooldown without claiming another email was sent', async () => {
       const start = now;
       await begin();
       now = start + 30000;
-      await expect(begin()).rejects.toMatchObject({ status: 429 });
+      expect(await begin()).toMatchObject({
+        requiresEmailVerification: true,
+        verificationEmailSent: false,
+        verificationDelivery: 'rate_limited',
+      });
       now = start + 59000;
-      await expect(begin()).rejects.toMatchObject({ status: 429 });
+      await begin();
       now = start + 60001;
-      await expect(begin()).resolves.toMatchObject({ requiresEmailVerification: true });
-      expect(resend.sendEmail).toHaveBeenCalledTimes(2);
+      expect(await begin()).toMatchObject({ verificationEmailSent: true });
+      expect(resendSignupMock).toHaveBeenCalledTimes(2);
     });
-    it('rejected sends cannot extend the original hourly allowance window', async () => {
+    it('allows a bounded manual resend and never returns verification sessions', async () => {
+      const first = await begin();
+      await expect(
+        service.resendEmailVerification({ challengeToken: first.challengeToken! }),
+      ).rejects.toMatchObject({ status: 429 });
+      now += 60001;
+      expect(
+        await service.resendEmailVerification({ challengeToken: first.challengeToken! }),
+      ).toMatchObject({
+        verificationEmailSent: true,
+        requiresEmailVerification: true,
+        challengeToken: first.challengeToken,
+      });
+      expect(resendSignupMock).toHaveBeenCalledTimes(2);
+    });
+    it('rejected sends do not extend the hourly window', async () => {
       const start = now;
       for (let i = 0; i < 10; i++) {
         now = start + i * 61000;
         await begin();
       }
       now = start + 610000;
-      await expect(begin()).rejects.toMatchObject({ status: 429 });
-      now = start + 3500000;
-      await expect(begin()).rejects.toMatchObject({ status: 429 });
-      now = start + 3600001;
-      await expect(begin()).resolves.toMatchObject({ requiresEmailVerification: true });
-      expect(resend.sendEmail).toHaveBeenCalledTimes(11);
-    });
-    it('rejected guesses cannot extend the account attempt window with a fresh live challenge', async () => {
-      const start = now;
-      const first = await begin();
-      for (let i = 0; i < 5; i++)
-        await expect(
-          service.verifyEmail({ challengeToken: first.challengeToken!, code: '000000' }),
-        ).rejects.toThrow('Invalid or expired');
-      now = start + 61000;
-      const next = await service.resendEmailVerification({ challengeToken: first.challengeToken! });
-      now = start + 561000;
-      await expect(
-        service.verifyEmail({ challengeToken: next.challengeToken!, code }),
-      ).rejects.toMatchObject({ status: 429 });
-      now = start + 600001;
-      await expect(
-        service.verifyEmail({ challengeToken: next.challengeToken!, code }),
-      ).resolves.toMatchObject({ accessToken: 'verified-token' });
-    });
-    it('fails closed if the code cannot be delivered', async () => {
-      resend.sendEmail.mockRejectedValue(new Error('provider failure'));
-      await expect(begin()).rejects.toThrow('Could not send');
-      expect([...state.keys()].filter((key) => key.includes(':challenge:'))).toHaveLength(0);
-    });
-    it('fails closed when Redis is unavailable before delivery', async () => {
-      redis.incrFixedWindow.mockRejectedValue(new Error('redis unavailable'));
-      await expect(begin()).rejects.toThrow();
-      expect(resend.sendEmail).not.toHaveBeenCalled();
-    });
-    it('rejects a provider identity mismatch without returning its session', async () => {
-      const result = await begin();
-      getUserByIdMock.mockResolvedValue({
-        data: {
-          user: { id: 'another-user', email: credentials.email, email_confirmed_at: '2026-12-15' },
-          session: providerSession,
-        },
-        error: null,
+      expect(await begin()).toMatchObject({
+        verificationEmailSent: false,
+        verificationDelivery: 'rate_limited',
       });
-      await expect(
-        service.verifyEmail({ challengeToken: result.challengeToken!, code }),
-      ).rejects.toThrow('Invalid or expired');
-      expect(audit.log).not.toHaveBeenCalled();
+      now = start + 3500000;
+      await begin();
+      now = start + 3600001;
+      expect(await begin()).toMatchObject({ verificationEmailSent: true });
+      expect(resendSignupMock).toHaveBeenCalledTimes(11);
     });
-    it('rejects an inactive/deleting account before verification side effects', async () => {
+    it.each([
+      { status: 429, code: 'over_email_send_rate_limit' },
+      { status: 500, code: 'unexpected_failure' },
+    ])('does not claim delivery when Supabase refuses the email: %j', async (error) => {
+      resendSignupMock.mockResolvedValue({ error });
       const result = await begin();
+      expect(result.verificationEmailSent).toBe(false);
+      expect(result.requiresEmailVerification).toBe(true);
+      expect(result.verificationDelivery).toBe(
+        error.status === 429 ? 'rate_limited' : 'unavailable',
+      );
+      expect(result).not.toHaveProperty('accessToken');
+    });
+    it('keeps the confirmation gate usable if the provider request throws', async () => {
+      resendSignupMock.mockRejectedValue(new Error('network unavailable'));
+      expect(await begin()).toMatchObject({
+        requiresEmailVerification: true,
+        verificationEmailSent: false,
+        verificationDelivery: 'unavailable',
+      });
+    });
+    it('shows a retryable failure for manual resend delivery errors', async () => {
+      const first = await begin();
+      now += 60001;
+      resendSignupMock.mockResolvedValue({ error: { status: 500 } });
+      await expect(
+        service.resendEmailVerification({ challengeToken: first.challengeToken! }),
+      ).rejects.toMatchObject({ status: 503 });
+    });
+    it('rejects expired and old OTP capabilities without sending mail', async () => {
+      const first = await begin();
+      now += 600001;
+      await expect(
+        service.resendEmailVerification({ challengeToken: first.challengeToken! }),
+      ).rejects.toThrow('Sign in again');
+      await expect(
+        service.resendEmailVerification({ challengeToken: 'old-otp-challenge' }),
+      ).rejects.toThrow('Sign in again');
+      expect(resendSignupMock).toHaveBeenCalledTimes(1);
+    });
+    it('rejects deactivated or deleting accounts before resend', async () => {
+      const first = await begin();
+      now += 60001;
       model(prisma, 'profile').findFirst.mockResolvedValue(null);
       await expect(
-        service.verifyEmail({ challengeToken: result.challengeToken!, code }),
+        service.resendEmailVerification({ challengeToken: first.challengeToken! }),
       ).rejects.toThrow('no longer available');
-      expect(getUserByIdMock).not.toHaveBeenCalled();
-      expect(model(prisma, 'profile').findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            status: 'active',
-            archived_at: null,
-            church: { archived_at: null },
-          }),
-        }),
-      );
+      expect(resendSignupMock).toHaveBeenCalledTimes(1);
     });
-    it('does not send a code for a wrong password or unknown account', async () => {
+    it('keeps resend capabilities bound to the original account', async () => {
+      const first = await begin();
+      now += 60001;
+      model(prisma, 'profile').findFirst.mockResolvedValue({ user_id: 'another-user' });
+      await expect(
+        service.resendEmailVerification({ challengeToken: first.challengeToken! }),
+      ).rejects.toThrow('no longer available');
+      expect(resendSignupMock).toHaveBeenCalledTimes(1);
+    });
+    it('fails closed if Redis is unavailable', async () => {
+      redis.incrFixedWindow.mockRejectedValue(new Error('unavailable'));
+      await expect(begin()).rejects.toThrow();
+      expect(resendSignupMock).not.toHaveBeenCalled();
+    });
+    it('does not resend for wrong passwords', async () => {
       signInMock.mockResolvedValue({
         data: { user: null, session: null },
         error: { code: 'invalid_credentials' },
       });
       await expect(begin()).rejects.toThrow('Invalid email or password');
-      expect(resend.sendEmail).not.toHaveBeenCalled();
-      expect(resetPasswordForEmailMock).not.toHaveBeenCalled();
+      expect(resendSignupMock).not.toHaveBeenCalled();
+    });
+    it('rejects caller-supplied email or OTP overrides', async () => {
+      const errors = await validate(
+        plainToInstance(EmailVerificationResendDto, {
+          challengeToken: '5d952169-0d95-4f73-bae7-f96b354ac007',
+          email: 'other@example.org',
+          code: '123456',
+        }),
+        { whitelist: true, forbidNonWhitelisted: true },
+      );
+      expect(errors.length).toBe(2);
     });
   });
 

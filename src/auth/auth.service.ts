@@ -30,8 +30,7 @@ import { AuthenticatorService } from './services/authenticator.service';
 import { JwksService } from './services/jwks.service';
 import { randomUUID } from 'node:crypto';
 import type { Session, User } from '@supabase/supabase-js';
-import { EmailVerificationDto, EmailVerificationResendDto } from './dto/email-verification.dto';
-import { emailVerificationEmail } from '../company-email/company-email.templates';
+import { EmailVerificationResendDto } from './dto/email-verification.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { RedisService } from '../redis/redis.service';
@@ -314,132 +313,88 @@ export class AuthService {
   }
 
   private async beginEmailVerification(dto: LoginDto): Promise<LoginResponseDto> {
-    // Supabase only reports email_not_confirmed after checking the password.
-    // No password, provider token or workspace session is retained in this challenge.
+    // Supabase reports this state only after checking the password. No session is issued.
     const email = dto.email.trim().toLowerCase();
     const profile = await this.emailVerificationProfile(email);
-    return this.sendEmailVerification(profile.user_id, email, dto.password);
-  }
-
-  private async sendEmailVerification(
-    userId: string,
-    email: string,
-    password: string,
-  ): Promise<LoginResponseDto> {
-    const count = await this.redis.incrFixedWindow(`email-verification:send:${userId}`, 60);
-    if (count > 1)
-      throw new HttpException('Please wait 60 seconds before requesting another code.', 429);
-    if ((await this.redis.incrFixedWindow(`email-verification:hour:${userId}`, 3600)) > 10)
-      throw new HttpException('Too many verification emails. Please try again later.', 429);
-    // Generate an existing user's signup OTP, then deliver through our branded sender.
-    // Never auto-confirm through the Admin API or use a passwordless login token.
-    const { data, error } = await this.supabase.client.auth.admin.generateLink({
-      type: 'signup',
-      email,
-      password,
-    });
-    if (
-      error ||
-      data?.user?.id !== userId ||
-      data.user.email?.toLowerCase() !== email ||
-      !/^(?:\d{6}|\d{8})$/.test(data.properties?.email_otp ?? '') ||
-      data.properties?.verification_type !== 'signup'
-    )
-      throw new ServiceUnavailableException(
-        'Could not send your verification code. Please try again.',
-      );
     const challengeToken = randomUUID();
     const pending = {
-      userId,
+      userId: profile.user_id,
       email,
-      digest: hashTwoFactorCode(data.properties.email_otp),
+      purpose: 'confirmation-link',
       expiresAt: Date.now() + 600_000,
     };
-    await this.redis.set(`email-verification:challenge:${challengeToken}`, pending, 600);
-    await this.redis.set(`email-verification:current:${userId}`, challengeToken, 600);
+    await this.redis.set(`email-verification:link:${challengeToken}`, pending, 600);
+    return this.sendConfirmationLink(pending, challengeToken, true);
+  }
+
+  private async sendConfirmationLink(
+    pending: { userId: string; email: string; expiresAt: number },
+    challengeToken: string,
+    automatic: boolean,
+  ): Promise<LoginResponseDto> {
+    const response = (delivery: 'sent' | 'rate_limited' | 'unavailable'): LoginResponseDto => ({
+      userId: pending.userId,
+      requiresEmailVerification: true,
+      verificationMethod: 'link',
+      verificationEmail: maskTwoFactorEmail(pending.email),
+      verificationEmailSent: delivery === 'sent',
+      verificationDelivery: delivery,
+      verificationExpiresAt: pending.expiresAt,
+      challengeToken,
+      resendAfterSeconds: 60,
+    });
+    // Fixed windows must not be renewed by rejected requests.
+    if ((await this.redis.incrFixedWindow(`email-verification:send:${pending.userId}`, 60)) > 1) {
+      if (automatic) return response('rate_limited');
+      throw new HttpException('Please wait 60 seconds before requesting another link.', 429);
+    }
+    if (
+      (await this.redis.incrFixedWindow(`email-verification:hour:${pending.userId}`, 3600)) > 10
+    ) {
+      if (automatic) return response('rate_limited');
+      throw new HttpException('Too many confirmation emails. Please try again later.', 429);
+    }
+    // Reuse the existing Supabase confirmation-link template and sender.
+    let error: { status?: number; code?: string } | null;
     try {
-      const content = emailVerificationEmail(
-        data.properties.email_otp,
-        this.config.getOrThrow<string>('WEB_URL'),
-      );
-      await this.resend.sendEmail(email, content.subject, content.html, '', undefined, {
-        text: content.text,
-      });
+      ({ error } = await this.supabase.createAuthClient().auth.resend({
+        type: 'signup',
+        email: pending.email,
+        options: {
+          emailRedirectTo: new URL('/login', this.config.getOrThrow<string>('WEB_URL')).href,
+        },
+      }));
     } catch {
-      await this.redis.del(`email-verification:challenge:${challengeToken}`);
+      if (automatic) return response('unavailable');
       throw new ServiceUnavailableException(
-        'Could not send your verification code. Please try again.',
+        'Could not send the confirmation email. Please try again.',
       );
     }
-    return {
-      userId,
-      requiresEmailVerification: true,
-      verificationEmail: maskTwoFactorEmail(email),
-      challengeToken,
-      verificationExpiresAt: pending.expiresAt,
-      resendAfterSeconds: 60,
-      verificationCodeLength: data.properties.email_otp.length,
-    };
-  }
-
-  private async pendingEmailVerification(token: string) {
-    const pending = await this.redis.get<{
-      userId: string;
-      email: string;
-      digest: string;
-      expiresAt: number;
-    }>(`email-verification:challenge:${token}`);
-    if (
-      !pending ||
-      pending.expiresAt <= Date.now() ||
-      (await this.redis.get(`email-verification:current:${pending.userId}`)) !== token
-    )
-      throw new UnauthorizedException(
-        'This verification has expired. Sign in again to request a new code.',
+    if (error) {
+      const limited = error.status === 429 || error.code === 'over_email_send_rate_limit';
+      if (automatic) return response(limited ? 'rate_limited' : 'unavailable');
+      if (limited)
+        throw new HttpException('Please wait before requesting another confirmation link.', 429);
+      throw new ServiceUnavailableException(
+        'Could not send the confirmation email. Please try again.',
       );
-    const profile = await this.emailVerificationProfile(pending.email);
-    if (profile.user_id !== pending.userId)
-      throw new UnauthorizedException('This sign-in is no longer available.');
-    return pending;
-  }
-
-  async verifyEmail(dto: EmailVerificationDto): Promise<LoginResponseDto> {
-    const pending = await this.pendingEmailVerification(dto.challengeToken);
-    // Account-scoped counter survives resend/new challenges and is atomic.
-    if (
-      (await this.redis.incrFixedWindow(`email-verification:attempts:${pending.userId}`, 600)) > 5
-    )
-      throw new HttpException(
-        'Too many verification attempts. Please try again in 10 minutes.',
-        429,
-      );
-    if (!verifyTwoFactorCode(dto.code, pending.digest))
-      throw new BadRequestException('Invalid or expired code. Check your email and try again.');
-    if (!(await this.redis.consume(`email-verification:challenge:${dto.challengeToken}`)))
-      throw new UnauthorizedException('This code has already been used. Sign in again.');
-    // Supabase owns email confirmation and checks the email/token binding atomically.
-    const { data, error } = await this.supabase
-      .createAuthClient()
-      .auth.verifyOtp({ email: pending.email, token: dto.code, type: 'signup' });
-    if (
-      error ||
-      !data.user?.email_confirmed_at ||
-      !data.session ||
-      data.user.id !== pending.userId ||
-      data.user.email?.toLowerCase() !== pending.email
-    )
-      throw new BadRequestException(
-        'Invalid or expired code. Sign in again to request a new code.',
-      );
-    await this.emailVerificationProfile(pending.email);
-    return this.finishSignIn(data.user, data.session, pending.email);
+    }
+    return response('sent');
   }
 
   async resendEmailVerification(dto: EmailVerificationResendDto): Promise<LoginResponseDto> {
-    const pending = await this.pendingEmailVerification(dto.challengeToken);
-    // Existing signup passwords are not updated by generateLink; an empty password
-    // is ignored for existing users. The challenge was created after password verification.
-    return this.sendEmailVerification(pending.userId, pending.email, '');
+    const pending = await this.redis.get<{
+      userId: string;
+      email: string;
+      purpose: string;
+      expiresAt: number;
+    }>(`email-verification:link:${dto.challengeToken}`);
+    if (!pending || pending.purpose !== 'confirmation-link' || pending.expiresAt <= Date.now())
+      throw new UnauthorizedException('Sign in again to request a confirmation link.');
+    const profile = await this.emailVerificationProfile(pending.email);
+    if (profile.user_id !== pending.userId)
+      throw new UnauthorizedException('This sign-in is no longer available.');
+    return this.sendConfirmationLink(pending, dto.challengeToken, false);
   }
 
   /** Shared password/verified-email completion: existing MFA is always retained. */
