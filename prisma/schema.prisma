@@ -170,11 +170,6 @@ enum SubmissionStatus {
 // ─── Models: Church and branch structure ───
 
 model Church {
-  billing_mandate BillingMandate?
-  usage_anchor ChurchUsageAnchor?
-  usage_ledger ChurchUsageLedger[]
-  upload_reservations ChurchUploadReservation[]
-  acquisition ChurchAcquisition?
   id String @id @default(uuid())
 
   name         String
@@ -193,38 +188,61 @@ model Church {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  subscription                PlatformSubscription?
-  branches                    Branch[]
-  church_configs              ChurchConfig[]
-  subscription_payments       SubscriptionPayment[]
-  profiles                    Profile[]
-  roles                       Role[]
-  church_role_permissions     ChurchRolePermission[]
-  members                     Member[]
-  visitors                    Visitor[]
-  families                    Family[]
-  custom_field_definitions    CustomFieldDefinition[]
-  intake_links                IntakeLink[]
-  services                    Service[]
-  attendance_sessions         AttendanceSession[]
-  attendances                 Attendance[]
-  giving_categories           GivingCategory[]
-  transactions                Transaction[]
-  events                      Event[]
-  departments                 Department[]
-  cell_groups                 CellGroup[]
-  messages                    Message[]
-  templates                   Template[]
-  broadcasts                  Broadcast[]
-  company_email_notifications CompanyEmailNotification[]
-  integration_accounts        IntegrationAccount[]
-  integration_channels        IntegrationChannel[]
-  sermons                     Sermon[]
-  media_assets                MediaAsset[]
-  asset_categories            AssetCategory[]
-  assets                      Asset[]
-  forms                       Form[]
-  audit_logs                  AuditLog[]
+  branches                      Branch[]
+  church_configs                ChurchConfig[]
+  subscription                  PlatformSubscription?
+  subscription_payments         SubscriptionPayment[]
+  billing_mandate               BillingMandate?
+  subscription_alert_keys       SubscriptionAlertKey[]
+  usage_anchor                  ChurchUsageAnchor?
+  usage_ledger                  ChurchUsageLedger[]
+  profiles                      Profile[]
+  staff_invitation_reservations StaffInvitationReservation[]
+  roles                         Role[]
+  church_role_permissions       ChurchRolePermission[]
+  members                       Member[]
+  visitors                      Visitor[]
+  families                      Family[]
+  custom_field_definitions      CustomFieldDefinition[]
+  intake_links                  IntakeLink[]
+  intake_submissions            IntakeSubmission[]
+  services                      Service[]
+  attendance_sessions           AttendanceSession[]
+  attendances                   Attendance[]
+  giving_categories             GivingCategory[]
+  transactions                  Transaction[]
+  recurring_giving              RecurringGiving[]
+  events                        Event[]
+  event_registrations           EventRegistration[]
+  departments                   Department[]
+  cell_groups                   CellGroup[]
+  messages                      Message[]
+  templates                     Template[]
+  broadcasts                    Broadcast[]
+  email_messages                EmailMessage[]
+  company_email_notifications   CompanyEmailNotification[]
+  notifications                 Notification[]
+  integration_accounts          IntegrationAccount[]
+  integration_channels          IntegrationChannel[]
+  sermons                       Sermon[]
+  sermon_bookmarks              SermonBookmark[]
+  media_assets                  MediaAsset[]
+  upload_reservations           ChurchUploadReservation[]
+  pastoral_notes                PastoralNote[]
+  life_events                   LifeEvent[]
+  risk_scores                   RiskScore[]
+  engagement_scores             EngagementScore[]
+  appointments                  Appointment[]
+  asset_categories              AssetCategory[]
+  assets                        Asset[]
+  forms                         Form[]
+  form_submissions              FormSubmission[]
+  sync_devices                  SyncDevice[]
+  sync_queue                    SyncQueue[]
+  offline_receipts              OfflineReceipt[]
+  audit_logs                    AuditLog[]
+  webhook_subscriptions         WebhookSubscription[]
+  acquisition                   ChurchAcquisition?
 
   @@map("churches")
 }
@@ -247,7 +265,7 @@ model Branch {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church              Church              @relation(fields: [church_id], references: [id])
+  church              Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
   profiles            Profile[]
   members             Member[]
   visitors            Visitor[]
@@ -280,7 +298,7 @@ model ChurchConfig {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  church Church @relation(fields: [church_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@unique([church_id, key])
   @@map("church_configs")
@@ -310,39 +328,91 @@ model PlatformSubscription {
 
 // Immutable payment facts. The partial unique pending index is defined in SQL.
 model SubscriptionPayment {
-  reference               String  @id
-  church_id               String
-  provider_transaction_id String?
-  renewal_cycle_key String? @unique
+  reference String @id
+  church_id String
 
-  gateway               SubscriptionGateway
-  plan                  SubscriptionPlan
-  cycle                 BillingCycle
-  amount                Int
-  currency              String                    @default("NGN")
-  status                SubscriptionPaymentStatus @default(pending)
-  provider_reference    String?
-  lifecycle             Json?
-  billing_email         String?
-  pricing_snapshot      Json?
-  checkout_closed_at    DateTime?
-  checkout_close_reason String?
-  checkout_url          String?
-  intent                String                    @default("renewal")
-  base_plan             SubscriptionPlan?
-  base_paid_until       DateTime?
-  target_paid_until     DateTime?
-  application_status    String                    @default("pending")
-  verified_at           DateTime?
+  provider_transaction_id String?
+  renewal_cycle_key       String?                   @unique
+  gateway                 SubscriptionGateway
+  plan                    SubscriptionPlan
+  cycle                   BillingCycle
+  amount                  Int
+  currency                String                    @default("NGN")
+  status                  SubscriptionPaymentStatus @default(pending)
+  provider_reference      String?
+  lifecycle               Json?
+  billing_email           String?
+  pricing_snapshot        Json?
+  checkout_closed_at      DateTime?
+  checkout_close_reason   String?
+  checkout_url            String?
+  intent                  String                    @default("renewal")
+  base_plan               SubscriptionPlan?
+  base_paid_until         DateTime?
+  target_paid_until       DateTime?
+  application_status      String                    @default("pending")
+  verified_at             DateTime?
 
   created_at DateTime @default(now())
 
-  church Church @relation(fields: [church_id], references: [id], onDelete: Restrict)
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@index([church_id, created_at])
   @@index([gateway, provider_transaction_id])
   @@index([gateway, provider_reference])
   @@map("subscription_payments")
+}
+
+model BillingMandate {
+  church_id String @id
+  id        String @unique
+
+  pricing_revision       String           @default("2026-12-13")
+  enabled                Boolean          @default(false)
+  consent_at             DateTime
+  consent_version        String
+  plan                   SubscriptionPlan
+  cycle                  BillingCycle
+  currency               String
+  amount                 Int
+  billing_email          String
+  token_ciphertext       String
+  token_hash             String           @unique
+  card_brand             String
+  card_last4             String
+  card_expiry            String
+  verified_at            DateTime
+  token_expires_at       DateTime
+  next_charge_at         DateTime
+  cancelled_at           DateTime?
+  state                  String           @default("active")
+  attempt_reference      String?
+  trial_started_at       DateTime?
+  trial_ends_at          DateTime?
+  verification_reference String
+  verification_amount    Int
+  refund_state           String           @default("not_required")
+  refund_id              String?
+
+  updated_at DateTime @default(now())
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
+  @@index([enabled, next_charge_at], map: "billing_mandates_due")
+  @@map("billing_mandates")
+}
+
+model BillingJobState {
+  job_key String @id
+
+  cursor            String    @default("")
+  lease_token       String?
+  lease_until       DateTime?
+  last_started_at   DateTime?
+  last_completed_at DateTime?
+  last_failed       Boolean   @default(false)
+
+  @@map("billing_job_states")
 }
 
 model SubscriptionAlertKey {
@@ -354,8 +424,47 @@ model SubscriptionAlertKey {
   threshold  Int
   period_end DateTime
 
+  church  Church  @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  profile Profile @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+
   @@unique([church_id, profile_id, resource, threshold, period_end])
   @@map("subscription_alert_keys")
+}
+
+// ─── Models: Subscription usage and limits ───
+
+// Subscription usage: server-only tables, protected by RLS and transaction-bound triggers.
+model PlanUsagePolicy {
+  resource String @id
+
+  definition Json
+
+  @@map("plan_usage_policies")
+}
+
+model ChurchUsageAnchor {
+  church_id String @id
+
+  anchor DateTime
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
+  @@map("church_usage_anchors")
+}
+
+model ChurchUsageLedger {
+  church_id String
+  resource  String
+  entity_id String
+
+  period_start DateTime
+  quantity     BigInt
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
+  @@id([church_id, resource, entity_id])
+  @@index([church_id, resource, period_start], map: "church_usage_ledger_period")
+  @@map("church_usage_ledger")
 }
 
 // ─── Models: Identity and access ───
@@ -364,9 +473,9 @@ model Profile {
   id        String  @id @default(uuid())
   church_id String
   branch_id String?
-  user_id   String  @unique // Supabase Auth user ID
   member_id String? @unique
 
+  user_id            String   @unique // Supabase Auth user ID
   role               String[] @default([]) // ordered by rank desc; role[0] = primary
   status             String   @default("active") // active, inactive (deactivated)
   first_name         String
@@ -382,12 +491,16 @@ model Profile {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church            Church                @relation(fields: [church_id], references: [id])
-  branch            Branch?               @relation(fields: [branch_id], references: [id])
-  authenticator     ProfileAuthenticator?
-  member            Member?               @relation(fields: [member_id], references: [id])
-  mfa_sessions      VerifiedMfaSession[]
-  assigned_visitors Visitor[]             @relation("AssignedTo")
+  church                  Church                 @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  branch                  Branch?                @relation(fields: [branch_id], references: [id])
+  subscription_alert_keys SubscriptionAlertKey[]
+  authenticator           ProfileAuthenticator?
+  mfa_sessions            VerifiedMfaSession[]
+  member                  Member?                @relation(fields: [member_id], references: [id])
+  assigned_visitors       Visitor[]              @relation("AssignedTo")
+  email_recipients        EmailRecipient[]
+  notifications           Notification[]
+  offline_receipts        OfflineReceipt[]
 
   @@index([church_id])
   @@index([user_id])
@@ -435,6 +548,8 @@ model StaffInvitationReservation {
 
   created_at DateTime @default(now())
 
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
   @@unique([church_id, email])
   @@index([church_id, expires_at])
   @@map("staff_invitation_reservations")
@@ -479,8 +594,8 @@ model RolePermission {
   role_id       String
   permission_id String
 
-  role       Role       @relation(fields: [role_id], references: [id])
-  permission Permission @relation(fields: [permission_id], references: [id])
+  role       Role       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permission_id], references: [id], onDelete: NoAction)
 
   @@unique([role_id, permission_id])
   @@map("role_permissions")
@@ -495,8 +610,8 @@ model ChurchRolePermission {
 
   created_at DateTime @default(now())
 
-  church     Church     @relation(fields: [church_id], references: [id])
-  permission Permission @relation(fields: [permission_id], references: [id])
+  church     Church     @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permission_id], references: [id], onDelete: NoAction)
 
   @@unique([church_id, role_name, permission_id])
   @@index([church_id, role_name])
@@ -530,7 +645,7 @@ model Member {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church                Church                 @relation(fields: [church_id], references: [id])
+  church                Church                 @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch                Branch?                @relation(fields: [branch_id], references: [id])
   profile               Profile?
   converted_visitors    Visitor[]
@@ -582,7 +697,7 @@ model Visitor {
   archived_at DateTime? // Set when archived
   deleted_at  DateTime? // Set when converted to a member (soft-delete)
 
-  church              Church                @relation(fields: [church_id], references: [id])
+  church              Church                @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch              Branch?               @relation(fields: [branch_id], references: [id])
   assigned_to         Profile?              @relation("AssignedTo", fields: [assigned_to_id], references: [id])
   converted_member    Member?               @relation(fields: [converted_member_id], references: [id])
@@ -599,15 +714,15 @@ model Family {
   id        String  @id @default(uuid())
   church_id String
   branch_id String?
-  head_id   String?
 
-  name String
+  head_id String?
+  name    String
 
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church         Church         @relation(fields: [church_id], references: [id])
+  church         Church         @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch         Branch?        @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   family_members FamilyMember[]
 
@@ -617,16 +732,16 @@ model Family {
 
 model FamilyMember {
   id        String @id @default(uuid())
-  family_id String
   member_id String
+  family_id String
 
   relationship String // e.g., "spouse", "child", "parent"
   is_head      Boolean @default(false)
 
   created_at DateTime @default(now())
 
-  member Member @relation(fields: [member_id], references: [id])
-  family Family @relation(fields: [family_id], references: [id])
+  member Member @relation(fields: [member_id], references: [id], onDelete: NoAction)
+  family Family @relation(fields: [family_id], references: [id], onDelete: Cascade)
 
   @@unique([family_id, member_id])
   @@map("family_members")
@@ -647,7 +762,7 @@ model CustomFieldDefinition {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church Church @relation(fields: [church_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@unique([church_id, name])
   @@index([church_id])
@@ -676,22 +791,23 @@ model IntakeLink {
 }
 
 model IntakeSubmission {
-  id             String  @id @default(uuid())
-  church_id      String
-  branch_id      String
-  link_id        String
-  destination_id String?
+  id        String @id @default(uuid())
+  church_id String
+  link_id   String
 
-  kind        String
-  data        Json
-  search_text String
-  status      String    @default("pending")
-  reviewed_by String?
-  reviewed_at DateTime?
+  branch_id      String
+  destination_id String?
+  kind           String
+  data           Json
+  search_text    String
+  status         String    @default("pending")
+  reviewed_by    String?
+  reviewed_at    DateTime?
 
   created_at DateTime @default(now())
 
-  link IntakeLink @relation(fields: [link_id], references: [id], onDelete: Cascade)
+  church Church     @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  link   IntakeLink @relation(fields: [link_id], references: [id], onDelete: Cascade)
 
   @@index([church_id, kind, status, branch_id, created_at])
   @@map("intake_submissions")
@@ -718,7 +834,7 @@ model Service {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church              Church              @relation(fields: [church_id], references: [id])
+  church              Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch              Branch?             @relation(fields: [branch_id], references: [id])
   attendance_sessions AttendanceSession[]
   attendance          Attendance[]
@@ -747,14 +863,14 @@ model AttendanceSession {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  church                Church                 @relation(fields: [church_id], references: [id])
-  branch                Branch                 @relation(fields: [branch_id], references: [id])
-  service               Service?               @relation(fields: [service_id], references: [id], onDelete: Restrict)
-  event                 Event?                 @relation(fields: [event_id], references: [id], onDelete: Restrict)
-  department            Department?            @relation(fields: [department_id], references: [id], onDelete: Restrict)
-  cell_group            CellGroup?             @relation(fields: [cell_group_id], references: [id], onDelete: Restrict)
+  church                Church                 @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  branch                Branch                 @relation(fields: [branch_id], references: [id], onDelete: NoAction)
+  service               Service?               @relation(fields: [service_id], references: [id], onDelete: NoAction)
   attendance            Attendance[]
+  event                 Event?                 @relation(fields: [event_id], references: [id], onDelete: NoAction)
+  department            Department?            @relation(fields: [department_id], references: [id], onDelete: NoAction)
   department_attendance DepartmentAttendance[]
+  cell_group            CellGroup?             @relation(fields: [cell_group_id], references: [id], onDelete: NoAction)
   cell_group_attendance CellGroupAttendance[]
 
   @@unique([service_id, branch_id, attendance_date])
@@ -769,9 +885,9 @@ model AttendanceSession {
 model Attendance {
   id         String  @id @default(uuid())
   church_id  String
+  member_id  String?
   service_id String?
   event_id   String?
-  member_id  String?
   visitor_id String?
   session_id String?
 
@@ -783,7 +899,7 @@ model Attendance {
 
   created_at DateTime @default(now())
 
-  church  Church             @relation(fields: [church_id], references: [id])
+  church  Church             @relation(fields: [church_id], references: [id], onDelete: Cascade)
   member  Member?            @relation(fields: [member_id], references: [id])
   visitor Visitor?           @relation(fields: [visitor_id], references: [id], onDelete: SetNull)
   service Service?           @relation(fields: [service_id], references: [id])
@@ -820,7 +936,7 @@ model GivingCategory {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church       Church        @relation(fields: [church_id], references: [id])
+  church       Church        @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch       Branch?       @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   transactions Transaction[]
 
@@ -829,41 +945,41 @@ model GivingCategory {
 }
 
 model Transaction {
-  id                      String  @id @default(uuid())
-  church_id               String
-  branch_id               String?
-  integration_account_id  String?
-  member_id               String?
-  category_id             String?
-  service_id              String? // Optional linkage: gift recorded against a service
-  event_id                String? // Optional linkage: gift recorded against an event
-  provider_transaction_id String?
+  id                     String  @id @default(uuid())
+  church_id              String
+  branch_id              String?
+  member_id              String?
+  integration_account_id String?
+  category_id            String?
+  service_id             String? // Optional linkage: gift recorded against a service
+  event_id               String? // Optional linkage: gift recorded against an event
 
-  amount             Float
-  currency           String            @default("NGN")
-  type               TransactionType   @default(digital)
-  status             TransactionStatus @default(pending)
-  payment_reference  String?           @unique
-  payment_gateway    PaymentGateway    @default(paystack)
-  provider_reference String?
-  lifecycle          Json?
-  payment_method     String? // card, bank, ussd, mobile_money, cash, bank_transfer
-  receipt_number     String?
-  receipt_url        String?
-  metadata           Json              @default("{}")
-  notes              String?
-  giving_date        DateTime          @default(now()) @db.Date
+  provider_transaction_id String?
+  amount                  Float
+  currency                String            @default("NGN")
+  type                    TransactionType   @default(digital)
+  status                  TransactionStatus @default(pending)
+  payment_reference       String?           @unique
+  payment_gateway         PaymentGateway    @default(paystack)
+  provider_reference      String?
+  lifecycle               Json?
+  payment_method          String? // card, bank, ussd, mobile_money, cash, bank_transfer
+  receipt_number          String?
+  receipt_url             String?
+  metadata                Json              @default("{}")
+  notes                   String?
+  giving_date             DateTime          @default(now()) @db.Date
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  church              Church              @relation(fields: [church_id], references: [id])
+  church              Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch              Branch?             @relation(fields: [branch_id], references: [id])
   member              Member?             @relation(fields: [member_id], references: [id])
   service             Service?            @relation(fields: [service_id], references: [id], onDelete: SetNull)
   category            GivingCategory?     @relation(fields: [category_id], references: [id])
   event               Event?              @relation(fields: [event_id], references: [id], onDelete: SetNull)
-  integration_account IntegrationAccount? @relation(fields: [integration_account_id], references: [id], onDelete: Restrict)
+  integration_account IntegrationAccount? @relation(fields: [integration_account_id], references: [id], onDelete: NoAction)
 
   @@index([church_id, branch_id, created_at])
   @@index([church_id, branch_id, giving_date])
@@ -879,10 +995,10 @@ model Transaction {
 model RecurringGiving {
   id                     String  @id @default(uuid())
   church_id              String
-  integration_account_id String?
   member_id              String
-  category_id            String
+  integration_account_id String?
 
+  category_id          String
   amount               Float
   currency             String    @default("NGN")
   frequency            String // weekly, monthly, quarterly
@@ -897,8 +1013,9 @@ model RecurringGiving {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
+  church              Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
   member              Member              @relation(fields: [member_id], references: [id], onDelete: Cascade)
-  integration_account IntegrationAccount? @relation(fields: [integration_account_id], references: [id], onDelete: Restrict)
+  integration_account IntegrationAccount? @relation(fields: [integration_account_id], references: [id], onDelete: NoAction)
 
   @@index([church_id, member_id])
   @@map("recurring_giving")
@@ -927,7 +1044,7 @@ model Event {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church              Church              @relation(fields: [church_id], references: [id])
+  church              Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch              Branch?             @relation(fields: [branch_id], references: [id])
   attendance_sessions AttendanceSession[]
   attendance          Attendance[]
@@ -953,21 +1070,21 @@ model EventTicketTier {
   created_at  DateTime  @default(now())
   archived_at DateTime? // Set when archived
 
-  event Event @relation(fields: [event_id], references: [id])
+  event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
 
   @@index([event_id])
   @@map("event_ticket_tiers")
 }
 
 model EventRegistration {
-  id             String  @id @default(uuid())
-  church_id      String
-  event_id       String
-  member_id      String
-  transaction_id String?
-  ticket_id      String?
-  tier_id        String?
+  id        String @id @default(uuid())
+  church_id String
+  member_id String
+  event_id  String
 
+  transaction_id    String?
+  ticket_id         String?
+  tier_id           String?
   custom_data       Json                      @default("{}")
   payment_status    RegistrationPaymentStatus @default(pending)
   payment_reference String?                   @unique
@@ -977,8 +1094,9 @@ model EventRegistration {
 
   created_at DateTime @default(now())
 
-  member Member @relation(fields: [member_id], references: [id])
-  event  Event  @relation(fields: [event_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [member_id], references: [id], onDelete: NoAction)
+  event  Event  @relation(fields: [event_id], references: [id], onDelete: Cascade)
 
   @@unique([event_id, member_id])
   @@index([church_id, event_id])
@@ -986,13 +1104,13 @@ model EventRegistration {
 }
 
 model Ticket {
-  id              String  @id @default(uuid())
-  event_id        String
-  member_id       String?
-  visitor_id      String?
-  registration_id String? @unique
-  transaction_id  String?
+  id       String @id @default(uuid())
+  event_id String
 
+  member_id         String?
+  visitor_id        String?
+  registration_id   String?      @unique
+  transaction_id    String?
   code              String       @unique
   tier_name         String?
   price_paid        Float?
@@ -1003,7 +1121,7 @@ model Ticket {
 
   created_at DateTime @default(now())
 
-  event Event @relation(fields: [event_id], references: [id])
+  event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
 
   @@index([event_id])
   @@index([visitor_id])
@@ -1013,20 +1131,20 @@ model Ticket {
 // ─── Models: Departments and cell groups ───
 
 model Department {
-  id             String  @id @default(uuid())
-  church_id      String
-  branch_id      String?
+  id        String  @id @default(uuid())
+  church_id String
+  branch_id String?
+
   parent_id      String?
   head_member_id String? // Free-form head member id (mirrors CellGroup.leader_id)
-
-  name        String
-  description String?
+  name           String
+  description    String?
 
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church              Church                 @relation(fields: [church_id], references: [id])
+  church              Church                 @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch              Branch?                @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   attendance_sessions AttendanceSession[]
   department_members  DepartmentMember[]
@@ -1041,14 +1159,14 @@ model Department {
 
 model DepartmentMember {
   id            String @id @default(uuid())
-  department_id String
   member_id     String
+  department_id String
 
   role      String   @default("member")
   joined_at DateTime @default(now())
 
-  member     Member     @relation(fields: [member_id], references: [id])
-  department Department @relation(fields: [department_id], references: [id])
+  member     Member     @relation(fields: [member_id], references: [id], onDelete: NoAction)
+  department Department @relation(fields: [department_id], references: [id], onDelete: Cascade)
 
   @@unique([department_id, member_id])
   @@map("department_members")
@@ -1056,8 +1174,8 @@ model DepartmentMember {
 
 model DepartmentAttendance {
   id            String  @id @default(uuid())
-  department_id String
   member_id     String?
+  department_id String
   session_id    String?
 
   visitor_name String?
@@ -1081,8 +1199,8 @@ model CellGroup {
   id        String  @id @default(uuid())
   church_id String
   branch_id String?
-  leader_id String?
 
+  leader_id    String?
   name         String
   address      String?
   latitude     Float?
@@ -1094,7 +1212,7 @@ model CellGroup {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church              Church                @relation(fields: [church_id], references: [id])
+  church              Church                @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch              Branch?               @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   attendance_sessions AttendanceSession[]
   members             CellGroupMember[]
@@ -1107,13 +1225,13 @@ model CellGroup {
 
 model CellGroupMember {
   id            String @id @default(uuid())
-  cell_group_id String
   member_id     String
+  cell_group_id String
 
   role      String   @default("member") // member, leader, assistant
   joined_at DateTime @default(now())
 
-  member     Member    @relation(fields: [member_id], references: [id])
+  member     Member    @relation(fields: [member_id], references: [id], onDelete: NoAction)
   cell_group CellGroup @relation(fields: [cell_group_id], references: [id], onDelete: Cascade)
 
   @@unique([cell_group_id, member_id])
@@ -1124,8 +1242,8 @@ model CellGroupMember {
 
 model CellGroupAttendance {
   id            String  @id @default(uuid())
-  cell_group_id String
   member_id     String?
+  cell_group_id String
   visitor_id    String?
   session_id    String?
 
@@ -1153,23 +1271,23 @@ model CellGroupAttendance {
 // ─── Models: Communication and notifications ───
 
 model Message {
-  id                String  @id @default(uuid())
-  church_id         String
+  id        String @id @default(uuid())
+  church_id String
+
   member_id         String?
   parent_message_id String? // ID of original message when this is a fallback
-
-  phone            String
-  direction        MessageDirection
-  channel          String // whatsapp, sms, email
-  fallback_channel String? // sms, email, etc.
-  content          String?
-  media_url        String?
-  status           String           @default("sent") // sent, delivered, read, failed
-  metadata         Json             @default("{}")
+  phone             String
+  direction         MessageDirection
+  channel           String // whatsapp, sms, email
+  fallback_channel  String? // sms, email, etc.
+  content           String?
+  media_url         String?
+  status            String           @default("sent") // sent, delivered, read, failed
+  metadata          Json             @default("{}")
 
   created_at DateTime @default(now())
 
-  church Church @relation(fields: [church_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@index([church_id, channel, created_at])
   @@index([parent_message_id])
@@ -1177,11 +1295,11 @@ model Message {
 }
 
 model Template {
-  id          String  @id @default(uuid())
-  church_id   String
-  branch_id   String?
-  external_id String? // WhatsApp template namespace/name
+  id        String  @id @default(uuid())
+  church_id String
+  branch_id String?
 
+  external_id     String? // WhatsApp template namespace/name
   name            String
   content         String
   channel         String // whatsapp, sms, email
@@ -1196,7 +1314,7 @@ model Template {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church     Church      @relation(fields: [church_id], references: [id])
+  church     Church      @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch     Branch?     @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   broadcasts Broadcast[]
 
@@ -1221,8 +1339,8 @@ model Broadcast {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  church     Church               @relation(fields: [church_id], references: [id])
-  template   Template             @relation(fields: [template_id], references: [id])
+  church     Church               @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  template   Template             @relation(fields: [template_id], references: [id], onDelete: NoAction)
   recipients BroadcastRecipient[]
 
   @@index([church_id, status])
@@ -1231,14 +1349,14 @@ model Broadcast {
 }
 
 model BroadcastRecipient {
-  id           String  @id @default(uuid())
+  id           String @id @default(uuid())
   broadcast_id String
-  member_id    String?
 
-  phone   String
-  status  String    @default("pending") // pending, sent, failed
-  sent_at DateTime?
-  error   String?
+  member_id String?
+  phone     String
+  status    String    @default("pending") // pending, sent, failed
+  sent_at   DateTime?
+  error     String?
 
   created_at DateTime @default(now())
 
@@ -1251,11 +1369,11 @@ model BroadcastRecipient {
 
 // Internal inbox body. Recipient copies live in EmailRecipient.
 model EmailMessage {
-  id          String  @id @default(uuid())
-  church_id   String
+  id        String @id @default(uuid())
+  church_id String
+
   sender_id   String // sender Profile.id
   reply_to_id String? // reply threading
-
   sender_name String? // denormalized for list display
   subject     String
   body        String
@@ -1263,6 +1381,7 @@ model EmailMessage {
   created_at DateTime  @default(now())
   deleted_at DateTime? // set when the sender trashes their Sent copy
 
+  church     Church           @relation(fields: [church_id], references: [id], onDelete: Cascade)
   recipients EmailRecipient[]
 
   @@index([church_id, created_at])
@@ -1271,14 +1390,15 @@ model EmailMessage {
 
 model EmailRecipient {
   id         String @id @default(uuid())
-  message_id String
   profile_id String // recipient Profile.id
+  message_id String
 
   read_at DateTime?
 
   created_at DateTime  @default(now())
   deleted_at DateTime? // set when the recipient trashes their Inbox copy
 
+  profile Profile      @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   message EmailMessage @relation(fields: [message_id], references: [id], onDelete: Cascade)
 
   @@index([profile_id, read_at])
@@ -1288,10 +1408,10 @@ model EmailRecipient {
 
 // Server-only, durable organization account mail. No church email integration required.
 model CompanyEmailNotification {
-  id          String  @id @default(uuid())
-  church_id   String
-  provider_id String?
+  id        String @id @default(uuid())
+  church_id String
 
+  provider_id      String?
   event_key        String    @unique
   kind             String
   to_email         String
@@ -1329,6 +1449,9 @@ model Notification {
 
   created_at DateTime @default(now())
 
+  church  Church  @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  profile Profile @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+
   @@index([church_id, profile_id, read_at])
   @@index([church_id, profile_id, created_at])
   @@map("notifications")
@@ -1361,9 +1484,9 @@ model IntegrationAccount {
 
 model IntegrationChannel {
   church_id  String
+  channel    String
   account_id String?
 
-  channel  String
   mode     String  @default("disabled")
   provider String?
   settings Json    @default("{}")
@@ -1371,7 +1494,7 @@ model IntegrationChannel {
   updated_at DateTime @updatedAt
 
   church  Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
-  account IntegrationAccount? @relation(fields: [account_id], references: [id], onDelete: Restrict)
+  account IntegrationAccount? @relation(fields: [account_id], references: [id], onDelete: NoAction)
 
   @@id([church_id, channel])
   @@map("integration_channels")
@@ -1399,7 +1522,7 @@ model Sermon {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church    Church           @relation(fields: [church_id], references: [id])
+  church    Church           @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch    Branch?          @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   bookmarks SermonBookmark[]
 
@@ -1415,6 +1538,7 @@ model SermonBookmark {
 
   created_at DateTime @default(now())
 
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
   member Member @relation(fields: [member_id], references: [id], onDelete: Cascade)
   sermon Sermon @relation(fields: [sermon_id], references: [id], onDelete: Cascade)
 
@@ -1426,27 +1550,46 @@ model SermonBookmark {
 }
 
 model MediaAsset {
-  id                  String  @id @default(uuid())
-  church_id           String
-  branch_id           String?
-  uploaded_by_user_id String?
+  id        String  @id @default(uuid())
+  church_id String
+  branch_id String?
 
-  storage_path   String?
-  storage_bucket String?
-  filename       String
-  url            String
-  mime_type      String
-  size_bytes     Int
-  folder         String  @default("general")
-  permissions    String  @default("members") // public, members, leadership
+  uploaded_by_user_id String?
+  storage_path        String?
+  storage_bucket      String?
+  filename            String
+  url                 String
+  mime_type           String
+  size_bytes          Int
+  folder              String  @default("general")
+  permissions         String  @default("members") // public, members, leadership
 
   created_at DateTime @default(now())
 
-  church Church  @relation(fields: [church_id], references: [id])
+  church Church  @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch Branch? @relation(fields: [branch_id], references: [id], onDelete: SetNull)
 
   @@index([church_id, branch_id, folder])
   @@map("media_assets")
+}
+
+model ChurchUploadReservation {
+  id        String @id
+  church_id String
+
+  requested_by String?
+  bytes        BigInt
+  bucket       String
+  path         String
+  expires_at   DateTime
+
+  created_at DateTime @default(now())
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
+  @@index([church_id], map: "church_upload_reservations_church")
+  @@index([church_id, requested_by, expires_at], map: "church_upload_reservations_requester")
+  @@map("church_upload_reservations")
 }
 
 // ─── Models: Pastoral care ───
@@ -1465,8 +1608,9 @@ model PastoralNote {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  member Member @relation("Subject", fields: [member_id], references: [id])
-  author Member @relation("Author", fields: [author_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  member Member @relation("Subject", fields: [member_id], references: [id], onDelete: NoAction)
+  author Member @relation("Author", fields: [author_id], references: [id], onDelete: NoAction)
 
   @@index([church_id, member_id])
   @@map("pastoral_notes")
@@ -1485,7 +1629,8 @@ model LifeEvent {
   created_at  DateTime  @default(now())
   archived_at DateTime? // Set when archived
 
-  member Member @relation(fields: [member_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [member_id], references: [id], onDelete: NoAction)
 
   @@index([church_id, member_id, type])
   @@map("life_events")
@@ -1501,7 +1646,8 @@ model RiskScore {
   factors       Json      @default("{}")
   calculated_at DateTime  @default(now())
 
-  member Member @relation(fields: [member_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [member_id], references: [id], onDelete: NoAction)
 
   @@unique([member_id])
   @@index([church_id, level])
@@ -1517,7 +1663,8 @@ model EngagementScore {
   factors       Json     @default("{}")
   calculated_at DateTime @default(now())
 
-  member Member @relation(fields: [member_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [member_id], references: [id], onDelete: NoAction)
 
   @@unique([member_id])
   @@index([church_id])
@@ -1526,13 +1673,13 @@ model EngagementScore {
 
 // Staff-to-pastor appointments; authorization and branch scope are service-enforced.
 model Appointment {
-  id         String  @id @default(uuid())
-  church_id  String
-  branch_id  String? // resolved birth context (the With pastor's branch)
-  pastor_id  String // With party — pastor Profile.id (branch_pastor | church_admin | senior_pastor)
-  person_id  String // Who party — person Profile.id (any staff/member)
-  visitor_id String? // Who party when it's a visitor (null for profile Who)
+  id        String @id @default(uuid())
+  church_id String
 
+  branch_id    String? // resolved birth context (the With pastor's branch)
+  pastor_id    String // With party — pastor Profile.id (branch_pastor | church_admin | senior_pastor)
+  person_id    String // Who party — person Profile.id (any staff/member)
+  visitor_id   String? // Who party when it's a visitor (null for profile Who)
   title        String
   scheduled_at DateTime
   location     String?
@@ -1542,6 +1689,8 @@ model Appointment {
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // set when archived
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@index([church_id, scheduled_at])
   @@index([person_id])
@@ -1563,7 +1712,7 @@ model AssetCategory {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church Church  @relation(fields: [church_id], references: [id])
+  church Church  @relation(fields: [church_id], references: [id], onDelete: Cascade)
   assets Asset[]
 
   @@unique([church_id, name])
@@ -1602,7 +1751,7 @@ model Asset {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
-  church       Church              @relation(fields: [church_id], references: [id])
+  church       Church              @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch       Branch?             @relation(fields: [branch_id], references: [id])
   custodian    Member?             @relation(fields: [custodian_id], references: [id])
   department   Department?         @relation(fields: [department_id], references: [id])
@@ -1689,12 +1838,12 @@ model AssetLoan {
 }
 
 model AssetScanLog {
-  id            String  @id @default(uuid())
-  asset_id      String
-  scanned_by_id String?
+  id       String @id @default(uuid())
+  asset_id String
 
-  scan_type String @default("check") // check, loan, return, maintenance
-  metadata  Json   @default("{}")
+  scanned_by_id String?
+  scan_type     String  @default("check") // check, loan, return, maintenance
+  metadata      Json    @default("{}")
 
   created_at DateTime @default(now())
 
@@ -1727,7 +1876,7 @@ model Form {
   archived_at DateTime? // Set when archived
   deleted_at  DateTime? // Deleted forms retain submissions for audit, but cannot be restored
 
-  church      Church           @relation(fields: [church_id], references: [id])
+  church      Church           @relation(fields: [church_id], references: [id], onDelete: Cascade)
   branch      Branch?          @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   submissions FormSubmission[]
 
@@ -1738,11 +1887,11 @@ model Form {
 }
 
 model FormSubmission {
-  id             String  @id @default(uuid())
-  church_id      String
-  form_id        String
-  approved_by_id String?
+  id        String @id @default(uuid())
+  church_id String
+  form_id   String
 
+  approved_by_id   String?
   data             Json
   submitted_by     String?
   status           SubmissionStatus @default(pending)
@@ -1752,7 +1901,8 @@ model FormSubmission {
 
   created_at DateTime @default(now())
 
-  form Form @relation(fields: [form_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  form   Form   @relation(fields: [form_id], references: [id], onDelete: Cascade)
 
   @@index([form_id])
   @@index([church_id])
@@ -1765,12 +1915,14 @@ model FormSubmission {
 model SyncDevice {
   id        String @id @default(uuid())
   church_id String
-  device_id String
 
+  device_id        String
   last_pull_cursor DateTime?
   last_seen_at     DateTime  @default(now())
 
   created_at DateTime @default(now())
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@unique([church_id, device_id])
   @@index([church_id, last_pull_cursor])
@@ -1778,18 +1930,20 @@ model SyncDevice {
 }
 
 model SyncQueue {
-  id          String  @id @default(uuid())
-  church_id   String
+  id        String @id @default(uuid())
+  church_id String
+
   entity_id   String
   mutation_id String?
-
-  entity    String
-  action    String // create, update, delete
-  data      Json
-  synced    Boolean   @default(false)
-  synced_at DateTime?
+  entity      String
+  action      String // create, update, delete
+  data        Json
+  synced      Boolean   @default(false)
+  synced_at   DateTime?
 
   created_at DateTime @default(now())
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@unique([church_id, mutation_id])
   @@index([church_id, created_at, id])
@@ -1799,15 +1953,18 @@ model SyncQueue {
 
 // Durable acknowledgements are independent of the expiring change feed.
 model OfflineReceipt {
-  id          String @id @default(uuid())
-  church_id   String
-  profile_id  String
-  mutation_id String
+  id         String @id @default(uuid())
+  church_id  String
+  profile_id String
 
+  mutation_id  String
   payload_hash String
   result       Json
 
   created_at DateTime @default(now())
+
+  church  Church  @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  profile Profile @relation(fields: [profile_id], references: [id], onDelete: Cascade)
 
   @@unique([church_id, profile_id, mutation_id])
   @@map("offline_receipts")
@@ -1816,11 +1973,11 @@ model OfflineReceipt {
 // ─── Models: Audit and outgoing webhooks ───
 
 model AuditLog {
-  id        String  @id @default(uuid())
+  id        String @id @default(uuid())
   church_id String
-  user_id   String?
-  entity_id String?
 
+  user_id    String?
+  entity_id  String?
   action     String
   entity     String
   old_values Json?
@@ -1830,7 +1987,7 @@ model AuditLog {
 
   created_at DateTime @default(now())
 
-  church Church @relation(fields: [church_id], references: [id])
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
 
   @@index([church_id, created_at])
   @@index([entity, entity_id])
@@ -1850,6 +2007,9 @@ model WebhookSubscription {
   updated_at  DateTime  @updatedAt
   archived_at DateTime? // Set when archived
 
+  church     Church            @relation(fields: [church_id], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
   @@index([church_id, is_active])
   @@map("webhook_subscriptions")
 }
@@ -1858,123 +2018,70 @@ model WebhookDelivery {
   id              String @id @default(uuid())
   subscription_id String
 
-  event           String
-  payload         Json
-  status          String    @default("pending") // pending, success, failed
-  response_status Int?
-  response_body   String?
-  attempts        Int       @default(0)
-  next_retry_at   DateTime?
-  dispatch_generation Int @default(0)
+  event               String
+  payload             Json
+  status              String    @default("pending") // pending, success, failed
+  response_status     Int?
+  response_body       String?
+  attempts            Int       @default(0)
+  next_retry_at       DateTime?
+  dispatch_generation Int       @default(0)
 
   created_at DateTime @default(now())
+
+  subscription WebhookSubscription @relation(fields: [subscription_id], references: [id], onDelete: Cascade)
 
   @@index([subscription_id, status])
   @@index([status, next_retry_at, id])
   @@map("webhook_deliveries")
 }
 
+// ─── Models: Platform acquisition reporting ───
+
 // Platform-owned acquisition data; no tenant or anonymous client access.
 model ChurchAcquisition {
   church_id String @id
-  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
   referral_source String?
-  referral_other String?
-  campaign Json @default("{}")
+  referral_other  String?
+  campaign        Json    @default("{}")
+
   created_at DateTime @default(now())
+
+  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
+
   @@map("church_acquisition")
 }
 
 model AcquisitionDaily {
-  day DateTime @db.Date
-  event String
+  day          DateTime @db.Date
+  event        String
   campaign_key String
+
   campaign Json
-  count Int @default(0)
+  count    Int  @default(0)
+
   @@id([day, event, campaign_key])
   @@map("acquisition_daily")
 }
 
-// Subscription usage: server-only tables, protected by RLS and transaction-bound triggers.
-model PlanUsagePolicy {
-  resource String @id
-  definition Json
-  @@map("plan_usage_policies")
-}
-model ChurchUsageAnchor {
-  church_id String @id
-  anchor DateTime
-  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
-  @@map("church_usage_anchors")
-}
-model ChurchUsageLedger {
-  church_id String
-  resource String
-  entity_id String
-  period_start DateTime
-  quantity BigInt
-  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
-  @@id([church_id, resource, entity_id])
-  @@index([church_id, resource, period_start], map: "church_usage_ledger_period")
-  @@map("church_usage_ledger")
-}
-model ChurchUploadReservation {
-  requested_by String?
-  id String @id
-  church_id String
-  bytes BigInt
-  bucket String
-  path String
-  expires_at DateTime
+// ─── Models: Account deletion operations ───
+
+// Privileged deletion progress; survives root removal as minimal operational audit.
+model AccountDeletion {
+  id String @id @default(uuid())
+
+  auth_ids        String[]  @default([])
+  member_ids      String[]  @default([])
+  kind            String
+  target_id       String
+  requested_by    String
+  state           String    @default("cleaning")
+  approved_digest String
+  finished_at     DateTime?
+
   created_at DateTime @default(now())
-  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
-  @@index([church_id], map: "church_upload_reservations_church")
-  @@index([church_id, requested_by, expires_at], map: "church_upload_reservations_requester")
-  @@map("church_upload_reservations")
-}
 
-model BillingMandate {
-  pricing_revision String @default("2026-12-13")
-  church_id String @id
-  id String @unique
-  enabled Boolean @default(false)
-  consent_at DateTime
-  consent_version String
-  plan SubscriptionPlan
-  cycle BillingCycle
-  currency String
-  amount Int
-  billing_email String
-  token_ciphertext String
-  token_hash String @unique
-  card_brand String
-  card_last4 String
-  card_expiry String
-  verified_at DateTime
-  token_expires_at DateTime
-  next_charge_at DateTime
-  cancelled_at DateTime?
-  state String @default("active")
-  attempt_reference String?
-  trial_started_at DateTime?
-  trial_ends_at DateTime?
-  verification_reference String
-  verification_amount Int
-  refund_state String @default("not_required")
-  refund_id String?
-  updated_at DateTime @default(now())
-  church Church @relation(fields: [church_id], references: [id], onDelete: Cascade)
-  @@index([enabled,next_charge_at], map: "billing_mandates_due")
-  @@map("billing_mandates")
-}
-
-model BillingJobState {
-  job_key String @id
-  cursor String @default("")
-  lease_token String?
-  lease_until DateTime?
-  last_started_at DateTime?
-  last_completed_at DateTime?
-  last_failed Boolean @default(false)
-  @@map("billing_job_states")
+  @@unique([kind, target_id])
+  @@map("account_deletions")
 }

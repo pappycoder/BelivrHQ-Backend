@@ -10,7 +10,7 @@ describe('direct media authorization and completion', () => {
     church_id: churchId,
     branch_id: 'branch-a',
     is_admin_hq: true,
-    permissions: ['sermons:update'],
+    permissions: ['media:upload:create'],
   } as ViewerScope;
   let service: MediaService;
   let settings: Record<string, string>;
@@ -22,9 +22,22 @@ describe('direct media authorization and completion', () => {
     filename: 'Sunday Message.mp4',
     contentType: 'video/mp4',
     size: 8000000,
-    folder: 'sermons',
+    folder: 'uploads',
     branchId: 'branch-a',
   };
+  it('rejects a foreign church identifier as a folder before reserving or issuing a URL', async () => {
+    await expect(
+      service.prepareDirectUpload(
+        { ...input, folder: 'aabbccdd-1111-2222-3333-444455556666' },
+        churchId,
+        'user-a',
+        viewer,
+      ),
+    ).rejects.toThrow('folder');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     settings = {};
     jest
@@ -82,6 +95,13 @@ describe('direct media authorization and completion', () => {
         }),
       } as never,
     );
+  });
+  it('rejects sermon preparations before reserving bytes or issuing a signed URL', async () => {
+    await expect(
+      service.prepareDirectUpload({ ...input, folder: 'sermons' }, churchId, 'user-a', viewer),
+    ).rejects.toThrow('links only');
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
   });
   it('supports dedicated signing-key rotation without accepting the Supabase fallback indefinitely', async () => {
     const legacy = await service.prepareDirectUpload(input, churchId, 'user-a', viewer);

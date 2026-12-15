@@ -1,3 +1,4 @@
+import { normalizeRecordingUrl, RECORDING_URL_ERROR } from './sermon-link-policy';
 import { contentBranch } from '../common/services/content-branch';
 /**
  * @file sermons.service.ts
@@ -10,7 +11,13 @@ import { contentBranch } from '../common/services/content-branch';
  * @since 1.0.0
  */
 
-import { Injectable, Logger, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ConflictException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditLoggingService } from '../common/services/audit-logging.service';
 import { BranchScopeService, ViewerScope } from '../common/services/branch-scope.service';
@@ -24,6 +31,13 @@ import { Prisma } from '@prisma/client';
  * Service for managing sermon records.
  * Provides sermon CRUD with search, filtering, and pagination.
  */
+function recordingUrl(value: string | null | undefined) {
+  if (value === undefined || value === null) return value;
+  const normalized = normalizeRecordingUrl(value);
+  if (!normalized) throw new BadRequestException(RECORDING_URL_ERROR);
+  return normalized;
+}
+
 @Injectable()
 export class SermonsService {
   private readonly logger = new Logger(SermonsService.name);
@@ -56,8 +70,8 @@ export class SermonsService {
         scripture_reference: dto.scriptureReference,
         series_name: dto.seriesName,
         tags: dto.tags ?? [],
-        audio_url: dto.audioUrl,
-        video_url: dto.videoUrl,
+        audio_url: recordingUrl(dto.audioUrl),
+        video_url: recordingUrl(dto.videoUrl),
         description: dto.description,
         duration_seconds: dto.durationSeconds,
       },
@@ -227,8 +241,8 @@ export class SermonsService {
     if (dto.scriptureReference !== undefined) data.scripture_reference = dto.scriptureReference;
     if (dto.seriesName !== undefined) data.series_name = dto.seriesName;
     if (dto.tags !== undefined) data.tags = dto.tags;
-    if (dto.audioUrl !== undefined) data.audio_url = dto.audioUrl;
-    if (dto.videoUrl !== undefined) data.video_url = dto.videoUrl;
+    if (dto.audioUrl !== undefined) data.audio_url = recordingUrl(dto.audioUrl);
+    if (dto.videoUrl !== undefined) data.video_url = recordingUrl(dto.videoUrl);
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.durationSeconds !== undefined) data.duration_seconds = dto.durationSeconds;
 
@@ -620,7 +634,7 @@ export class SermonsService {
     const updated = await this.prisma.sermon.update({
       include: { branch: { select: { name: true } } },
       where: { id: sermonId },
-      data: { audio_url: audioUrl },
+      data: { audio_url: recordingUrl(audioUrl) },
     });
 
     this.logger.log(`Sermon audio URL set: ${sermonId}`);

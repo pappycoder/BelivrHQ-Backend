@@ -445,8 +445,8 @@ describe('SermonsService', () => {
           speaker: value,
           scripture_reference: value,
           series_name: value,
-          audio_url: value,
-          video_url: value,
+          audio_url: value ? 'https://example.org/audio.mp3' : null,
+          video_url: value ? 'https://example.org/video.mp4' : null,
           description: value,
           tags: [],
           duration_seconds: null,
@@ -460,8 +460,8 @@ describe('SermonsService', () => {
             scriptureReference: value,
             seriesName: value,
             tags: [],
-            audioUrl: value,
-            videoUrl: value,
+            audioUrl: value ? 'https://example.org/audio.mp3' : null,
+            videoUrl: value ? 'https://example.org/video.mp4' : null,
             description: value,
             durationSeconds: null,
           }),
@@ -475,8 +475,8 @@ describe('SermonsService', () => {
           scripture_reference: value,
           series_name: value,
           tags: [],
-          audio_url: value,
-          video_url: value,
+          audio_url: value ? 'https://example.org/audio.mp3' : null,
+          video_url: value ? 'https://example.org/video.mp4' : null,
           description: value,
           duration_seconds: null,
         });
@@ -484,8 +484,8 @@ describe('SermonsService', () => {
           speaker: value || undefined,
           scriptureReference: value || undefined,
           seriesName: value || undefined,
-          audioUrl: value || undefined,
-          videoUrl: value || undefined,
+          audioUrl: value ? 'https://example.org/audio.mp3' : undefined,
+          videoUrl: value ? 'https://example.org/video.mp4' : undefined,
           description: value || undefined,
           tags: [],
           durationSeconds: undefined,
@@ -506,5 +506,18 @@ describe('SermonsService', () => {
       ).rejects.toThrow(NotFoundException);
       expect(prisma.sermon.update).not.toHaveBeenCalled();
     });
+  });
+  it('rejects injection through direct service calls without writing or auditing a sermon', async () => {
+    prisma.sermon.findFirst.mockResolvedValue(mockSermon);
+    await expect(
+      service.updateSermon(
+        mockSermonId,
+        { audioUrl: 'javascript:alert(1)' },
+        mockChurchId,
+        mockUserId,
+      ),
+    ).rejects.toThrow('public HTTPS');
+    expect(prisma.sermon.update).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
   });
 });
