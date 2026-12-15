@@ -4,6 +4,8 @@ Owner-approved rule: deleting a church removes its owned records, uploaded files
 
 The backend owns `20261214230000_account_deletion_cascades`. It adds tenant ownership cascades, indirect ownership cascades and Auth cleanup triggers. Nonownership references keep their restrictive semantics, deferred to transaction end so a root cascade can finish. Attendance is removed before intermediate SET NULL actions; church deletion does not recreate audit/outbox rows. New FK edges are NOT VALID to tolerate pre-existing unrelated orphans, while enforcing new writes and cascading matching rows. The schema does not silently repair orphan data from other accounts.
 
+Multi-church SQL deletes retain each approved root context until the transaction ends, including queued cascade, audit and outbox triggers. Quota writers use `FOR NO KEY UPDATE` so they stay serialized without upgrading against deletion/FK `KEY SHARE` checks; deletion start retains `FOR UPDATE`.
+
 ## Admin operation
 
 Deploy the backend migration before the companion Admin change. The Admin Account deletion view requires owner access, fresh MFA and typed, single-use, session/environment/payload-bound confirmation for previews, record listings and every mutation. Live mutations additionally require the existing explicit live unlock. Generic table deletion cannot remove churches or profiles.

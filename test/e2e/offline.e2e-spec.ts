@@ -57,6 +57,17 @@ describe('Offline workspace with PostgreSQL', () => {
         { id: otherBranch, church_id: churchId, name: 'HQ' },
       ],
     });
+    await prisma.profile.create({
+      data: {
+        id: profileId,
+        church_id: churchId,
+        branch_id: branchId,
+        user_id: userId,
+        first_name: 'Offline',
+        last_name: 'Tester',
+        role: ['secretary'],
+      },
+    });
   });
   afterAll(async () => {
     await prisma.formSubmission.deleteMany({ where: { church_id: churchId } });

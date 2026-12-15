@@ -454,3 +454,23 @@ test('legacy owner attribution cannot delete unregistered files in another churc
     assert((await preview(c, 'church', a.church)).blockers.length > 0);
     await reject(c, 'DELETE FROM churches WHERE id=$1', [a.church], /blockers/);
   }));
+test('one statement deletes multiple complete account scopes without authorizing another church', () =>
+  run(async (c) => {
+    const a = await fixture(c),
+      b = await fixture(c),
+      other = await fixture(c);
+    await c.query('DELETE FROM churches WHERE id=ANY($1)', [[a.church, b.church]]);
+    await gone(c, a);
+    await gone(c, b);
+    const state = (
+      await c.query(
+        'SELECT belivrhq_deletion_church_context($1) a,belivrhq_deletion_church_context($2) b,belivrhq_deletion_church_context($3) other',
+        [a.church, b.church, other.church],
+      )
+    ).rows[0];
+    assert.deepEqual(state, { a: true, b: true, other: false });
+    assert.equal(
+      (await c.query('SELECT count(*)::int n FROM churches WHERE id=$1', [other.church])).rows[0].n,
+      1,
+    );
+  }));
