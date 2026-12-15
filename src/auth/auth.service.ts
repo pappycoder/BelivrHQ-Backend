@@ -279,6 +279,14 @@ export class AuthService {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
+      if (
+        error.code === 'email_not_confirmed' ||
+        (!error.code && /^Email not confirmed\.?$/i.test(error.message || ''))
+      ) {
+        throw new UnauthorizedException(
+          'Confirm your email before signing in. Open the confirmation email sent to your signup address.',
+        );
+      }
       this.logger.warn('Login credentials rejected');
       throw new UnauthorizedException('Invalid email or password');
     }

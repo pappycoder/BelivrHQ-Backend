@@ -492,6 +492,28 @@ describe('AuthService', () => {
       );
     });
 
+    it.each([
+      { code: 'email_not_confirmed', message: 'Email not confirmed' },
+      { message: 'Email not confirmed' },
+    ])('explains required email confirmation without issuing a session (%j)', async (error) => {
+      signInMock.mockResolvedValue({ data: { user: null, session: null }, error });
+      await expect(service.login(loginDto)).rejects.toMatchObject({
+        status: 401,
+        message:
+          'Confirm your email before signing in. Open the confirmation email sent to your signup address.',
+      });
+      expect(model(prisma, 'profile').findUnique).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+
+    it('keeps genuine wrong-password errors generic', async () => {
+      signInMock.mockResolvedValue({
+        data: { user: null, session: null },
+        error: { code: 'invalid_credentials', message: 'Invalid login credentials' },
+      });
+      await expect(service.login(loginDto)).rejects.toThrow('Invalid email or password');
+    });
+
     it('should throw UnauthorizedException on invalid credentials', async () => {
       signInMock.mockResolvedValue({
         data: { user: null, session: null },
