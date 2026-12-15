@@ -25,7 +25,7 @@ const exceptions: Record<string, string[]> = {
     'register',
     'login',
     'completeTwoFactorLogin',
-    // Password-bound resend capability, bot proof and fixed account rate limits.
+    // Password-issued, account-bound resend capability and fixed account rate limits.
     'resendEmailVerification',
     'logout',
     'forgotPassword',

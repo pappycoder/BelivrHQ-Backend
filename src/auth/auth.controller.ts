@@ -113,7 +113,6 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Resend the signup confirmation link' })
   @Post('email/resend')
-  @ApiBotProtection(EmailVerificationResendDto)
   @UseGuards(RateLimitGuard)
   @RateLimit(RATE_LIMITS.auth)
   @HttpCode(HttpStatus.OK)
