@@ -5,6 +5,7 @@
   "setupFiles": ["<rootDir>/test/e2e-env.ts"],
   "testRegex": ".e2e-spec.ts$",
   "transform": {
+    "^.+/node_modules/unicode-properties/binaryTrie\\.node\\.js$": "<rootDir>/test/fontkit-node-transformer.cjs",
     "^.+\\.[tj]s$": [
       "ts-jest",
       {
@@ -18,5 +19,7 @@
     "^@/(.*)$": "<rootDir>/src/$1"
   },
   "maxWorkers": 1,
-  "transformIgnorePatterns": ["/node_modules/(?!@nestjs/(?:config|bullmq|bull-shared)/)"]
+  "transformIgnorePatterns": [
+    "/node_modules/(?!@nestjs/(?:config|bullmq|bull-shared)/|(?:fontkit|unicode-properties|unicode-trie|linebreak|png-js|dfa)/)"
+  ]
 }
