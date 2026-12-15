@@ -474,3 +474,76 @@ test('one statement deletes multiple complete account scopes without authorizing
       1,
     );
   }));
+
+test('deletion freeze disables member card schedules as well as subscription mandates', () =>
+  run(async (c) => {
+    const f = await fixture(c);
+    await c.query('UPDATE recurring_giving SET is_active=true WHERE church_id=$1', [f.church]);
+    await start(c, 'church', f.church);
+    assert.equal(
+      (
+        await c.query(
+          'SELECT count(*)::int n FROM recurring_giving WHERE church_id=$1 AND is_active',
+          [f.church],
+        )
+      ).rows[0].n,
+      0,
+    );
+  }));
+
+test('routine deletes preserve paid tickets and tier history; scoped account erasure still cascades', () =>
+  run(async (c) => {
+    const f = await fixture(c),
+      other = await fixture(c);
+    const event = f.rows.events.id,
+      tier = f.rows.event_ticket_tiers.id;
+    for (const fields of [
+      'price_paid=5',
+      "price_paid=0,transaction_id='payment'",
+      "transaction_id=NULL,payment_reference='paid-reference'",
+    ]) {
+      await c.query(`UPDATE tickets SET ${fields} WHERE event_id=$1`, [event]);
+      await reject(c, 'DELETE FROM events WHERE id=$1', [event], /paid tickets/);
+      await reject(c, 'DELETE FROM event_ticket_tiers WHERE id=$1', [tier], /paid tickets/);
+    }
+    const job = await start(c, 'church', other.church);
+    await reject(c, 'DELETE FROM events WHERE id=$1', [event], /paid tickets/);
+    await c.query("SELECT set_config('belivrhq.deletion_job','',true)");
+    await reject(c, 'DELETE FROM events WHERE id=$1', [event], /paid tickets/);
+    await c.query('DELETE FROM churches WHERE id=$1', [f.church]);
+    await gone(c, f);
+    assert(job.id);
+  }));
+
+test('foreign UUID folder cannot claim or block the victim namespace, including legacy unrecorded uploads', () =>
+  run(async (c) => {
+    const attacker = await fixture(c),
+      victim = await fixture(c);
+    for (const recorded of [true, false]) {
+      const path = `${victim.church}/${attacker.church}/${recorded ? 'recorded' : 'orphan'}.png`;
+      if (recorded)
+        await c.query(
+          'UPDATE media_assets SET storage_bucket=$1,storage_path=$2 WHERE church_id=$3',
+          ['media', path, attacker.church],
+        );
+      await c.query('INSERT INTO storage.objects(bucket_id,name,owner_id) VALUES($1,$2,$3)', [
+        'media',
+        path,
+        attacker.user,
+      ]);
+    }
+    const p = await preview(c, 'church', victim.church);
+    assert.equal(p.storageObjects, 0);
+    assert.deepEqual(p.blockers, []);
+    const job = await start(c, 'church', victim.church);
+    await c.query('SELECT belivrhq_deletion_finish($1)', [job.id]);
+    assert.equal(
+      (
+        await c.query('SELECT count(*)::int n FROM storage.objects WHERE owner_id=$1', [
+          attacker.user,
+        ])
+      ).rows[0].n,
+      2,
+    );
+    assert.equal((await preview(c, 'church', attacker.church)).storageObjects, 2);
+  }));
