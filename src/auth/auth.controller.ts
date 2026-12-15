@@ -35,7 +35,7 @@ import {
 } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
-import { EmailVerificationDto, EmailVerificationResendDto } from './dto/email-verification.dto';
+import { EmailVerificationResendDto } from './dto/email-verification.dto';
 import { LoginDto } from './dto/login.dto';
 import { Login2faDto } from './dto/login-2fa.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -111,18 +111,7 @@ export class AuthController {
   }
 
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Verify signup email and continue sign-in or MFA' })
-  @Post('email/verify')
-  @ApiBotProtection(EmailVerificationDto)
-  @UseGuards(RateLimitGuard)
-  @RateLimit(RATE_LIMITS.auth)
-  @HttpCode(HttpStatus.OK)
-  verifyEmail(@Body() dto: EmailVerificationDto): Promise<LoginResponseDto> {
-    return this.authService.verifyEmail(dto);
-  }
-
-  @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Resend a code for an existing email verification challenge' })
+  @ApiOperation({ summary: 'Resend the signup confirmation link' })
   @Post('email/resend')
   @ApiBotProtection(EmailVerificationResendDto)
   @UseGuards(RateLimitGuard)
