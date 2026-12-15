@@ -326,10 +326,10 @@ export class AuthService {
     email: string,
     password: string,
   ): Promise<LoginResponseDto> {
-    const count = await this.redis.incr(`email-verification:send:${userId}`, 60);
+    const count = await this.redis.incrFixedWindow(`email-verification:send:${userId}`, 60);
     if (count > 1)
       throw new HttpException('Please wait 60 seconds before requesting another code.', 429);
-    if ((await this.redis.incr(`email-verification:hour:${userId}`, 3600)) > 10)
+    if ((await this.redis.incrFixedWindow(`email-verification:hour:${userId}`, 3600)) > 10)
       throw new HttpException('Too many verification emails. Please try again later.', 429);
     // Generate an existing user's signup OTP, then deliver through our branded sender.
     // Never auto-confirm through the Admin API or use a passwordless login token.
@@ -406,7 +406,9 @@ export class AuthService {
   async verifyEmail(dto: EmailVerificationDto): Promise<LoginResponseDto> {
     const pending = await this.pendingEmailVerification(dto.challengeToken);
     // Account-scoped counter survives resend/new challenges and is atomic.
-    if ((await this.redis.incr(`email-verification:attempts:${pending.userId}`, 600)) > 5)
+    if (
+      (await this.redis.incrFixedWindow(`email-verification:attempts:${pending.userId}`, 600)) > 5
+    )
       throw new HttpException(
         'Too many verification attempts. Please try again in 10 minutes.',
         429,
