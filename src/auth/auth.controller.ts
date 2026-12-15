@@ -35,6 +35,7 @@ import {
 } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
+import { EmailVerificationDto, EmailVerificationResendDto } from './dto/email-verification.dto';
 import { LoginDto } from './dto/login.dto';
 import { Login2faDto } from './dto/login-2fa.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -107,6 +108,28 @@ export class AuthController {
   @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
   async login(@Body() dto: LoginDto): Promise<LoginResponseDto> {
     return this.authService.login(dto);
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Verify signup email and continue sign-in or MFA' })
+  @Post('email/verify')
+  @ApiBotProtection(EmailVerificationDto)
+  @UseGuards(RateLimitGuard)
+  @RateLimit(RATE_LIMITS.auth)
+  @HttpCode(HttpStatus.OK)
+  verifyEmail(@Body() dto: EmailVerificationDto): Promise<LoginResponseDto> {
+    return this.authService.verifyEmail(dto);
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Resend a code for an existing email verification challenge' })
+  @Post('email/resend')
+  @ApiBotProtection(EmailVerificationResendDto)
+  @UseGuards(RateLimitGuard)
+  @RateLimit(RATE_LIMITS.auth)
+  @HttpCode(HttpStatus.OK)
+  resendEmailVerification(@Body() dto: EmailVerificationResendDto): Promise<LoginResponseDto> {
+    return this.authService.resendEmailVerification(dto);
   }
 
   /**

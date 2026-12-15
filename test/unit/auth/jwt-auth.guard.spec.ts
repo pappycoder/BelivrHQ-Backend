@@ -19,6 +19,20 @@ const context = () =>
   }) as never;
 
 describe('Parallel session checks', () => {
+  it('rejects an opaque email challenge used as a workspace bearer', async () => {
+    const verifyToken = jest.fn().mockRejectedValue(new UnauthorizedException('Invalid token'));
+    const assertSession = jest.fn();
+    const guard = new JwtAuthGuard(
+      { verifyToken } as never,
+      {} as never,
+      { assertSession } as never,
+    );
+    const request = { headers: { authorization: 'Bearer 5d952169-0d95-4f73-bae7-f96b354ac007' } };
+    await expect(
+      guard.canActivate({ switchToHttp: () => ({ getRequest: () => request }) } as never),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(assertSession).not.toHaveBeenCalled();
+  });
   it('starts independent checks together and waits for both approvals', async () => {
     const revoked = deferred<unknown>(),
       approved = deferred<void>();
