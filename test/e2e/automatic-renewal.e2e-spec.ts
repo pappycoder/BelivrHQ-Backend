@@ -32,6 +32,8 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
   let transaction = 100;
   let exchangeRate = 1;
   beforeEach(async () => {
+    config.set('FLUTTERWAVE_SECRET_KEY', '');
+    config.set('VERCEL_ENV', 'preview');
     id = randomUUID();
     exchangeRate = 1;
     await prisma.church.create({ data: { id, name: 'Grace Community Church' } });
@@ -139,6 +141,60 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     await prisma.billingMandate.update({ where: { church_id: id }, data: { next_charge_at: due } });
     return due;
   }
+  it('accepts a sandbox customer alias while retaining the registered email and refund idempotency', async () => {
+    config.set('FLUTTERWAVE_SECRET_KEY', 'FLWSECK_TEST-fixture');
+    const { result, payment } = await checkout();
+    verified.set(result.reference, {
+      ...payment,
+      customerEmail: 'ravesb_0123456789abcdef0123_merchant@example.test',
+    });
+    await billing.verify(id, result.reference);
+    await billing.verify(id, result.reference);
+    const mandate = await prisma.billingMandate.findUniqueOrThrow({ where: { church_id: id } });
+    expect(mandate.billing_email).toBe('grace@example.test');
+    expect(provider.initializeTransaction.mock.calls[0][0]).toBe('grace@example.test');
+    expect((await billing.status(id)).active).toBe(true);
+    expect(provider.refundVerification).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ['FLWSECK-live-fixture', 'preview', 'ravesb_0123456789abcdef0123_merchant@example.test'],
+    ['FLWSECK_TEST-fixture', 'production', 'ravesb_0123456789abcdef0123_merchant@example.test'],
+    ['FLWSECK_TEST-fixture', 'preview', 'unrelated@example.test'],
+  ])('keeps mismatches under review for %s / %s / %s', async (key, environment, email) => {
+    config.set('FLUTTERWAVE_SECRET_KEY', key);
+    config.set('VERCEL_ENV', environment);
+    const { result, payment } = await checkout();
+    verified.set(result.reference, { ...payment, customerEmail: email });
+    await expect(billing.verify(id, result.reference)).rejects.toThrow(
+      'verification requires review',
+    );
+    expect((await billing.status(id)).active).toBe(false);
+    expect(await prisma.billingMandate.findUnique({ where: { church_id: id } })).toBeNull();
+    const saved = await prisma.subscriptionPayment.findUniqueOrThrow({
+      where: { reference: result.reference },
+    });
+    expect(saved.application_status).toBe('review');
+  });
+  it.each(['reference', 'amount', 'currency', 'card'] as const)(
+    'sandbox email allowance preserves the %s check',
+    async (field) => {
+      config.set('FLUTTERWAVE_SECRET_KEY', 'FLWSECK_TEST-fixture');
+      const { result, payment } = await checkout();
+      verified.set(result.reference, {
+        ...payment,
+        customerEmail: 'ravesb_0123456789abcdef0123_merchant@example.test',
+        ...{
+          reference: { reference: 'wrong-reference' },
+          amount: { amount: payment.amount + 1 },
+          currency: { currency: 'NGN' },
+          card: { card: undefined },
+        }[field],
+      });
+      await expect(billing.verify(id, result.reference)).rejects.toThrow();
+      expect((await billing.status(id)).active).toBe(false);
+      expect(await prisma.billingMandate.findUnique({ where: { church_id: id } })).toBeNull();
+    },
+  );
   it.each(['monthly', 'annual'] as const)(
     'grants exactly one free calendar month on %s Essentials and refunds only the verification charge',
     async (cycle) => {
