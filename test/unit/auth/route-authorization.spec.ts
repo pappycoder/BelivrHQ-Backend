@@ -25,8 +25,7 @@ const exceptions: Record<string, string[]> = {
     'register',
     'login',
     'completeTwoFactorLogin',
-    // Password-bound opaque challenge plus signup OTP, bot proof and account rate limits.
-    'verifyEmail',
+    // Password-issued, account-bound resend capability and fixed account rate limits.
     'resendEmailVerification',
     'logout',
     'forgotPassword',
@@ -128,7 +127,6 @@ const publicRoutes = new Set([
   'auth/auth.controller.ts:login',
   'auth/auth.controller.ts:completeTwoFactorLogin',
   // These expose no workspace data; AuthService verifies the restricted challenge.
-  'auth/auth.controller.ts:verifyEmail',
   'auth/auth.controller.ts:resendEmailVerification',
   'auth/auth.controller.ts:forgotPassword',
   'auth/auth.controller.ts:resetPassword',

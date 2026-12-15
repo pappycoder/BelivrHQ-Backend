@@ -3,9 +3,7 @@ export function protectedAction(method: string, path: string): { authenticated: 
   path = path.toLowerCase();
   if (
     method === 'POST' &&
-    /^\/auth\/(login(?:\/2fa)?|email\/(?:verify|resend)|register|forgot-password|accept-invitation)$/.test(
-      path,
-    )
+    /^\/auth\/(login(?:\/2fa)?|register|forgot-password|accept-invitation)$/.test(path)
   )
     return { authenticated: false };
   if (method === 'PATCH' && path === '/auth/reset-password') return { authenticated: false };

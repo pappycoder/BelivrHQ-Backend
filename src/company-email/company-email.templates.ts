@@ -141,7 +141,6 @@ interface CompanyEmailFrameInput {
   sectionHeading: string;
   showBillingLink: boolean;
   verificationCode?: string;
-  verificationCodeLabel?: string;
   signoff?: string;
   senderName?: string;
   footerNote?: string;
@@ -163,7 +162,6 @@ function companyEmailFrame({
   sectionHeading,
   showBillingLink,
   verificationCode,
-  verificationCodeLabel = 'YOUR SIGN-IN CODE',
   signoff = 'With you in the work,',
   senderName = 'The BelivrHQ team',
   footerNote = 'An account notification from BelivrHQ. Need a hand?',
@@ -245,7 +243,7 @@ function companyEmailFrame({
           <h1 class="email-title email-heading" style="margin:0 0 22px;font-family:Fraunces,Georgia,serif;font-size:36px;line-height:1.15;font-weight:400;letter-spacing:-1px;color:#1a1a1a">${escape(title)}</h1>
           <p class="email-copy" style="margin:0 0 10px;font-size:16px;line-height:1.6;color:#606060">${escape(greeting)}</p>
           <p class="email-copy" style="margin:0 0 22px;font-size:16px;line-height:1.6;color:#606060">${escape(lead)}</p>
-          ${!verificationCode ? '' : `<table role="presentation" class="email-panel" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f5f5f5" style="width:100%;margin-bottom:14px;border-collapse:separate;border-spacing:0;background-color:#f5f5f5;border:1px solid #e5e7eb;border-radius:12px"><tr><td align="center" style="padding:22px 16px"><p class="email-muted" style="margin:0 0 10px;font-size:11px;letter-spacing:1px;color:#606060">${escape(verificationCodeLabel)}</p><p class="email-heading" dir="ltr" style="margin:0;font-family:'Inter Tight',Inter,Arial,sans-serif;font-variant-numeric:tabular-nums;font-size:34px;font-weight:700;line-height:1.3;letter-spacing:7px;white-space:nowrap;color:#1a1a1a">${escape(verificationCode)}</p></td></tr></table>`}
+          ${!verificationCode ? '' : `<table role="presentation" class="email-panel" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f5f5f5" style="width:100%;margin-bottom:14px;border-collapse:separate;border-spacing:0;background-color:#f5f5f5;border:1px solid #e5e7eb;border-radius:12px"><tr><td align="center" style="padding:22px 16px"><p class="email-muted" style="margin:0 0 10px;font-size:11px;letter-spacing:1px;color:#606060">YOUR SIGN-IN CODE</p><p class="email-heading" dir="ltr" style="margin:0;font-family:'Inter Tight',Inter,Arial,sans-serif;font-variant-numeric:tabular-nums;font-size:34px;font-weight:700;line-height:1.3;letter-spacing:7px;white-space:nowrap;color:#1a1a1a">${escape(verificationCode)}</p></td></tr></table>`}
           <table role="presentation" class="email-panel" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f5f5f5" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid #e5e7eb;border-radius:12px;background-color:#f5f5f5">${details}</table>
           <h2 class="email-heading" style="margin:24px 0 8px;font-size:15px;line-height:1.5;font-weight:700;color:#1a1a1a">${escape(sectionHeading)}</h2>
           <p class="email-copy" style="margin:0 0 24px;font-size:14px;line-height:1.65;color:#606060">${escape(next)}</p>
@@ -375,26 +373,6 @@ export function signInCodeEmail(
     actionUrl: new URL('/login', webUrl).href,
     headerTag: 'ACCOUNT SECURITY',
     sectionHeading: 'Keep your account safe',
-  });
-}
-
-export function emailVerificationEmail(code: string, webUrl: string): CompanyEmailContent {
-  if (!/^(?:\d{6}|\d{8})$/.test(code)) throw new Error('Invalid verification code');
-  return companyEmailFrame({
-    ...accountEmailLinks(webUrl),
-    subject: 'Verify your BelivrHQ email',
-    title: 'Verify your email.',
-    greeting: 'Hello,',
-    lead: 'Enter this code in BelivrHQ to verify your email address.',
-    verificationCode: code,
-    verificationCodeLabel: 'YOUR EMAIL VERIFICATION CODE',
-    rows: [['Expires in', '10 minutes']],
-    next: 'Never share this code. If you did not try to sign in, ignore this email.',
-    cta: 'Go to sign in',
-    actionUrl: new URL('/login', webUrl).href,
-    preheader: 'Your email verification code expires in 10 minutes.',
-    headerTag: 'ACCOUNT SECURITY',
-    sectionHeading: 'Verify your email address',
   });
 }
 
