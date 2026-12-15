@@ -29,6 +29,9 @@ import {
 import { AuthenticatorService } from './services/authenticator.service';
 import { JwksService } from './services/jwks.service';
 import { randomUUID } from 'node:crypto';
+import type { Session, User } from '@supabase/supabase-js';
+import { EmailVerificationDto, EmailVerificationResendDto } from './dto/email-verification.dto';
+import { emailVerificationEmail } from '../company-email/company-email.templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { RedisService } from '../redis/redis.service';
@@ -279,6 +282,12 @@ export class AuthService {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
+      if (
+        error.code === 'email_not_confirmed' ||
+        (!error.code && /^Email not confirmed\.?$/i.test(error.message || ''))
+      ) {
+        return this.beginEmailVerification(dto);
+      }
       this.logger.warn('Login credentials rejected');
       throw new UnauthorizedException('Invalid email or password');
     }
@@ -287,7 +296,158 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const userId = data.user.id;
+    return this.finishSignIn(data.user, data.session, dto.email);
+  }
+
+  private async emailVerificationProfile(email: string) {
+    const profile = await this.prisma.profile.findFirst({
+      where: {
+        email: { equals: email, mode: 'insensitive' },
+        status: 'active',
+        archived_at: null,
+        church: { archived_at: null },
+      },
+      select: { user_id: true },
+    });
+    if (!profile) throw new UnauthorizedException('This sign-in is no longer available.');
+    return profile;
+  }
+
+  private async beginEmailVerification(dto: LoginDto): Promise<LoginResponseDto> {
+    // Supabase only reports email_not_confirmed after checking the password.
+    // No password, provider token or workspace session is retained in this challenge.
+    const email = dto.email.trim().toLowerCase();
+    const profile = await this.emailVerificationProfile(email);
+    return this.sendEmailVerification(profile.user_id, email, dto.password);
+  }
+
+  private async sendEmailVerification(
+    userId: string,
+    email: string,
+    password: string,
+  ): Promise<LoginResponseDto> {
+    const count = await this.redis.incr(`email-verification:send:${userId}`, 60);
+    if (count > 1)
+      throw new HttpException('Please wait 60 seconds before requesting another code.', 429);
+    if ((await this.redis.incr(`email-verification:hour:${userId}`, 3600)) > 10)
+      throw new HttpException('Too many verification emails. Please try again later.', 429);
+    // Generate an existing user's signup OTP, then deliver through our branded sender.
+    // Never auto-confirm through the Admin API or use a passwordless login token.
+    const { data, error } = await this.supabase.client.auth.admin.generateLink({
+      type: 'signup',
+      email,
+      password,
+    });
+    if (
+      error ||
+      data?.user?.id !== userId ||
+      data.user.email?.toLowerCase() !== email ||
+      !/^(?:\d{6}|\d{8})$/.test(data.properties?.email_otp ?? '') ||
+      data.properties?.verification_type !== 'signup'
+    )
+      throw new ServiceUnavailableException(
+        'Could not send your verification code. Please try again.',
+      );
+    const challengeToken = randomUUID();
+    const pending = {
+      userId,
+      email,
+      digest: hashTwoFactorCode(data.properties.email_otp),
+      expiresAt: Date.now() + 600_000,
+    };
+    await this.redis.set(`email-verification:challenge:${challengeToken}`, pending, 600);
+    await this.redis.set(`email-verification:current:${userId}`, challengeToken, 600);
+    try {
+      const content = emailVerificationEmail(
+        data.properties.email_otp,
+        this.config.getOrThrow<string>('WEB_URL'),
+      );
+      await this.resend.sendEmail(email, content.subject, content.html, '', undefined, {
+        text: content.text,
+      });
+    } catch {
+      await this.redis.del(`email-verification:challenge:${challengeToken}`);
+      throw new ServiceUnavailableException(
+        'Could not send your verification code. Please try again.',
+      );
+    }
+    return {
+      userId,
+      requiresEmailVerification: true,
+      verificationEmail: maskTwoFactorEmail(email),
+      challengeToken,
+      verificationExpiresAt: pending.expiresAt,
+      resendAfterSeconds: 60,
+      verificationCodeLength: data.properties.email_otp.length,
+    };
+  }
+
+  private async pendingEmailVerification(token: string) {
+    const pending = await this.redis.get<{
+      userId: string;
+      email: string;
+      digest: string;
+      expiresAt: number;
+    }>(`email-verification:challenge:${token}`);
+    if (
+      !pending ||
+      pending.expiresAt <= Date.now() ||
+      (await this.redis.get(`email-verification:current:${pending.userId}`)) !== token
+    )
+      throw new UnauthorizedException(
+        'This verification has expired. Sign in again to request a new code.',
+      );
+    const profile = await this.emailVerificationProfile(pending.email);
+    if (profile.user_id !== pending.userId)
+      throw new UnauthorizedException('This sign-in is no longer available.');
+    return pending;
+  }
+
+  async verifyEmail(dto: EmailVerificationDto): Promise<LoginResponseDto> {
+    const pending = await this.pendingEmailVerification(dto.challengeToken);
+    // Account-scoped counter survives resend/new challenges and is atomic.
+    if ((await this.redis.incr(`email-verification:attempts:${pending.userId}`, 600)) > 5)
+      throw new HttpException(
+        'Too many verification attempts. Please try again in 10 minutes.',
+        429,
+      );
+    if (!verifyTwoFactorCode(dto.code, pending.digest))
+      throw new BadRequestException('Invalid or expired code. Check your email and try again.');
+    if (!(await this.redis.consume(`email-verification:challenge:${dto.challengeToken}`)))
+      throw new UnauthorizedException('This code has already been used. Sign in again.');
+    // Supabase owns email confirmation and checks the email/token binding atomically.
+    const { data, error } = await this.supabase
+      .createAuthClient()
+      .auth.verifyOtp({ email: pending.email, token: dto.code, type: 'signup' });
+    if (
+      error ||
+      !data.user?.email_confirmed_at ||
+      !data.session ||
+      data.user.id !== pending.userId ||
+      data.user.email?.toLowerCase() !== pending.email
+    )
+      throw new BadRequestException(
+        'Invalid or expired code. Sign in again to request a new code.',
+      );
+    await this.emailVerificationProfile(pending.email);
+    return this.finishSignIn(data.user, data.session, pending.email);
+  }
+
+  async resendEmailVerification(dto: EmailVerificationResendDto): Promise<LoginResponseDto> {
+    const pending = await this.pendingEmailVerification(dto.challengeToken);
+    // Existing signup passwords are not updated by generateLink; an empty password
+    // is ignored for existing users. The challenge was created after password verification.
+    return this.sendEmailVerification(pending.userId, pending.email, '');
+  }
+
+  /** Shared password/verified-email completion: existing MFA is always retained. */
+  private async finishSignIn(
+    user: User,
+    providerSession: Session,
+    fallbackEmail: string,
+  ): Promise<LoginResponseDto> {
+    const data = { user, session: providerSession };
+    const userId = user.id;
 
     // Fetch profile with 2FA state
     const profile = await this.prisma.profile.findUnique({
@@ -311,7 +471,7 @@ export class AuthService {
       refreshToken: data.session.refresh_token,
       expiresAt: data.session.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
       userId,
-      email: data.user.email || dto.email,
+      email: data.user.email || fallbackEmail,
       profile: profile
         ? {
             profileId: profile.id,
@@ -324,7 +484,7 @@ export class AuthService {
         : undefined,
     };
 
-    const email = data.user.email || dto.email;
+    const email = data.user.email || fallbackEmail;
 
     if (profile?.authenticator) {
       const challengeToken = randomUUID();
@@ -339,7 +499,13 @@ export class AuthService {
           'Authenticator sign-in is temporarily unavailable. Try again.',
         );
       }
-      return { requiresTwoFactor: true, challengeToken, twoFactorMethod: 'authenticator', userId };
+      return {
+        requiresTwoFactor: true,
+        challengeToken,
+        twoFactorMethod: 'authenticator',
+        userId,
+        email,
+      };
     }
 
     const factors =
@@ -362,6 +528,7 @@ export class AuthService {
         challengeToken,
         twoFactorMethod: 'supabase-migration',
         userId,
+        email,
       };
     }
 
@@ -414,6 +581,7 @@ export class AuthService {
         twoFactorEmail: maskTwoFactorEmail(recipient),
         twoFactorMethod: 'migration',
         userId,
+        email,
       };
     }
 
