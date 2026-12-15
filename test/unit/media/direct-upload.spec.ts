@@ -25,6 +25,19 @@ describe('direct media authorization and completion', () => {
     folder: 'uploads',
     branchId: 'branch-a',
   };
+  it('rejects a foreign church identifier as a folder before reserving or issuing a URL', async () => {
+    await expect(
+      service.prepareDirectUpload(
+        { ...input, folder: 'aabbccdd-1111-2222-3333-444455556666' },
+        churchId,
+        'user-a',
+        viewer,
+      ),
+    ).rejects.toThrow('folder');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     settings = {};
     jest

@@ -1924,7 +1924,48 @@ export class GivingService {
    * @returns Whether the charge was successful
    */
   async processRecurringCharge(recurringGivingId: string, churchId: string): Promise<boolean> {
-    const recurring = await this.prisma.recurringGiving.findUnique({
+    // Resolve gateway (default to paystack for recurring)
+    let currentPayment: Awaited<ReturnType<PaymentAccountsService['current']>> | undefined;
+    try {
+      currentPayment = await this.churchPayment(churchId, 'paystack');
+    } catch {
+      this.logger.warn('Recurring charge skipped: Paystack is not enabled for this church');
+      return false;
+    }
+    let auditEntry: Parameters<AuditLoggingService['log']>[0] | undefined;
+    const success = await this.prisma.$transaction(
+      async (tx) => {
+        // Serialize with deletion start, retaining the lock until receipt/schedule writes commit.
+        const churches = await tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+        SELECT id, archived_at FROM churches WHERE id=${churchId} FOR NO KEY UPDATE`;
+        if (!churches.length || churches[0].archived_at) return false;
+        const deleting = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM account_deletions WHERE kind='church' AND target_id=${churchId} LIMIT 1`;
+        if (deleting.length) return false;
+        return this.processEligibleRecurringCharge(
+          tx,
+          recurringGivingId,
+          churchId,
+          currentPayment,
+          (entry) => {
+            auditEntry = entry;
+          },
+        );
+      },
+      { timeout: 60000 },
+    );
+    if (auditEntry) await this.audit.log(auditEntry);
+    return success;
+  }
+
+  private async processEligibleRecurringCharge(
+    tx: Prisma.TransactionClient,
+    recurringGivingId: string,
+    churchId: string,
+    currentPayment: Awaited<ReturnType<PaymentAccountsService['current']>> | undefined,
+    captureAudit: (entry: Parameters<AuditLoggingService['log']>[0]) => void,
+  ): Promise<boolean> {
+    const recurring = await tx.recurringGiving.findUnique({
       where: { id: recurringGivingId },
     });
 
@@ -1933,7 +1974,11 @@ export class GivingService {
       return false;
     }
 
-    if (!recurring.is_active) {
+    if (
+      !recurring.is_active ||
+      !recurring.next_charge_date ||
+      recurring.next_charge_date > new Date()
+    ) {
       this.logger.log(`Recurring giving ${recurringGivingId} is inactive, skipping`);
       return false;
     }
@@ -1943,14 +1988,6 @@ export class GivingService {
       return false;
     }
 
-    // Resolve gateway (default to paystack for recurring)
-    let currentPayment: Awaited<ReturnType<PaymentAccountsService['current']>> | undefined;
-    try {
-      currentPayment = await this.churchPayment(churchId, 'paystack');
-    } catch {
-      this.logger.warn('Recurring charge skipped: Paystack is not enabled for this church');
-      return false;
-    }
     if (
       currentPayment &&
       (currentPayment.accountId ?? null) !== (recurring.integration_account_id ?? null)
@@ -1979,9 +2016,9 @@ export class GivingService {
       );
 
       // Create transaction record
-      const receiptNumber = await this.generateReceiptNumber('Recurring', churchId);
+      const receiptNumber = await this.generateReceiptNumber('Recurring', churchId, tx);
 
-      await this.prisma.transaction.create({
+      await tx.transaction.create({
         data: {
           church_id: churchId,
           member_id: recurring.member_id,
@@ -2007,7 +2044,7 @@ export class GivingService {
         recurring.frequency as 'weekly' | 'monthly' | 'quarterly',
       );
 
-      await this.prisma.recurringGiving.update({
+      await tx.recurringGiving.update({
         where: { id: recurringGivingId },
         data: {
           last_charge_date: new Date(),
@@ -2017,7 +2054,7 @@ export class GivingService {
         },
       });
 
-      await this.audit.log({
+      captureAudit({
         userId: 'system',
         churchId,
         entity: 'recurring_giving',
@@ -2042,7 +2079,7 @@ export class GivingService {
 
       // Increment failed attempt count
       const newFailedCount = recurring.failed_attempt_count + 1;
-      await this.prisma.recurringGiving.update({
+      await tx.recurringGiving.update({
         where: { id: recurringGivingId },
         data: {
           failed_attempt_count: newFailedCount,
@@ -2353,12 +2390,16 @@ export class GivingService {
   /**
    * Gets the next sequential receipt number for a category in a church.
    */
-  private async generateReceiptNumber(categoryName: string, churchId: string): Promise<string> {
+  private async generateReceiptNumber(
+    categoryName: string,
+    churchId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<string> {
     const prefix = this.receipt.getCategoryPrefix(categoryName);
     const year = new Date().getFullYear();
 
     // Count existing receipts for this category + year
-    const count = await this.prisma.transaction.count({
+    const count = await db.transaction.count({
       where: {
         church_id: churchId,
         category: { name: categoryName },
