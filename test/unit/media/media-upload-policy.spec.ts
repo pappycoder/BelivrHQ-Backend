@@ -30,9 +30,18 @@ describe('purpose-specific media upload authorization', () => {
       ForbiddenException,
     );
   });
-  it('permits sermon editing uploads without media library grants', () => {
-    expect(() => assertMediaUploadPermission('sermons', ['sermons:update'])).not.toThrow();
-  });
+  it.each(['sermons', 'Sermons', 'sermon-audio', 'sermon-video'])(
+    'rejects new %s uploads even with all publishing grants',
+    (folder) => {
+      expect(() =>
+        assertMediaUploadPermission(folder, [
+          'sermons:update',
+          'sermons:new:create',
+          'media:upload:create',
+        ]),
+      ).toThrow('links only');
+    },
+  );
   it('reserves public church and branch branding even from general uploaders', () => {
     for (const folder of ['churches', 'branches'])
       expect(() => assertMediaUploadPermission(folder, ['media:upload:create'])).toThrow(

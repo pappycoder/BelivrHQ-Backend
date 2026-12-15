@@ -1,3 +1,4 @@
+import { RecordingUrl } from '../recording-url.decorator';
 /**
  * @file DTO for updating a sermon.
  * @module sermons/dto/update-sermon.dto
@@ -5,7 +6,7 @@
  */
 
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsUrl, IsInt, IsUUID, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, IsInt, IsUUID, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdateSermonDto {
   @ApiPropertyOptional({ description: 'Branch that owns this record' })
@@ -47,16 +48,16 @@ export class UpdateSermonDto {
   @IsOptional()
   description?: string;
 
-  @ApiPropertyOptional({ description: 'Audio file URL (uploaded or external)' })
+  @ApiPropertyOptional({ description: 'Public HTTPS audio recording link' })
   @IsString()
   @IsOptional()
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })
+  @RecordingUrl()
   audioUrl?: string | null;
 
-  @ApiPropertyOptional({ description: 'Video file URL (uploaded or external)' })
+  @ApiPropertyOptional({ description: 'Public HTTPS video recording link' })
   @IsString()
   @IsOptional()
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })
+  @RecordingUrl()
   videoUrl?: string | null;
 
   @ApiPropertyOptional({ description: 'Duration in seconds' })
