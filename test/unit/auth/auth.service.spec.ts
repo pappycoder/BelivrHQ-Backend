@@ -49,6 +49,7 @@ describe('AuthService', () => {
     get: jest.Mock;
     del: jest.Mock;
     incr: jest.Mock;
+    incrFixedWindow: jest.Mock;
     consume: jest.Mock;
   };
   let resend: { sendEmail: jest.Mock };
@@ -101,6 +102,7 @@ describe('AuthService', () => {
     audit = { log: jest.fn().mockResolvedValue(undefined) };
     redis = {
       incr: jest.fn().mockResolvedValue(1),
+      incrFixedWindow: jest.fn().mockResolvedValue(1),
       consume: jest.fn().mockResolvedValue({ consumed: true }),
       set: jest.fn().mockResolvedValue(undefined),
       get: jest.fn().mockResolvedValue(null),
@@ -464,9 +466,12 @@ describe('AuthService', () => {
       redis.set.mockImplementation(async (key: string, value: unknown, ttl: number) => {
         state.set(key, { value, expires: now + ttl * 1000 });
       });
-      redis.incr.mockImplementation(async (key: string, ttl: number) => {
+      redis.incrFixedWindow.mockImplementation(async (key: string, ttl: number) => {
         const value = Number(read(key) ?? 0) + 1;
-        state.set(key, { value, expires: now + ttl * 1000 });
+        state.set(key, {
+          value,
+          expires: value === 1 ? now + ttl * 1000 : state.get(key)!.expires,
+        });
         return value;
       });
       redis.del.mockImplementation(async (key: string) => {
@@ -643,13 +648,56 @@ describe('AuthService', () => {
         service.verifyEmail({ challengeToken: result.challengeToken!, code }),
       ).rejects.toThrow('expired');
     });
+    it('rejected logins cannot extend the original sixty-second cooldown', async () => {
+      const start = now;
+      await begin();
+      now = start + 30000;
+      await expect(begin()).rejects.toMatchObject({ status: 429 });
+      now = start + 59000;
+      await expect(begin()).rejects.toMatchObject({ status: 429 });
+      now = start + 60001;
+      await expect(begin()).resolves.toMatchObject({ requiresEmailVerification: true });
+      expect(resend.sendEmail).toHaveBeenCalledTimes(2);
+    });
+    it('rejected sends cannot extend the original hourly allowance window', async () => {
+      const start = now;
+      for (let i = 0; i < 10; i++) {
+        now = start + i * 61000;
+        await begin();
+      }
+      now = start + 610000;
+      await expect(begin()).rejects.toMatchObject({ status: 429 });
+      now = start + 3500000;
+      await expect(begin()).rejects.toMatchObject({ status: 429 });
+      now = start + 3600001;
+      await expect(begin()).resolves.toMatchObject({ requiresEmailVerification: true });
+      expect(resend.sendEmail).toHaveBeenCalledTimes(11);
+    });
+    it('rejected guesses cannot extend the account attempt window with a fresh live challenge', async () => {
+      const start = now;
+      const first = await begin();
+      for (let i = 0; i < 5; i++)
+        await expect(
+          service.verifyEmail({ challengeToken: first.challengeToken!, code: '000000' }),
+        ).rejects.toThrow('Invalid or expired');
+      now = start + 61000;
+      const next = await service.resendEmailVerification({ challengeToken: first.challengeToken! });
+      now = start + 561000;
+      await expect(
+        service.verifyEmail({ challengeToken: next.challengeToken!, code }),
+      ).rejects.toMatchObject({ status: 429 });
+      now = start + 600001;
+      await expect(
+        service.verifyEmail({ challengeToken: next.challengeToken!, code }),
+      ).resolves.toMatchObject({ accessToken: 'verified-token' });
+    });
     it('fails closed if the code cannot be delivered', async () => {
       resend.sendEmail.mockRejectedValue(new Error('provider failure'));
       await expect(begin()).rejects.toThrow('Could not send');
       expect([...state.keys()].filter((key) => key.includes(':challenge:'))).toHaveLength(0);
     });
     it('fails closed when Redis is unavailable before delivery', async () => {
-      redis.incr.mockRejectedValue(new Error('redis unavailable'));
+      redis.incrFixedWindow.mockRejectedValue(new Error('redis unavailable'));
       await expect(begin()).rejects.toThrow();
       expect(resend.sendEmail).not.toHaveBeenCalled();
     });

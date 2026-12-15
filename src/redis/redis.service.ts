@@ -160,15 +160,21 @@ export class RedisService implements OnModuleDestroy {
    * @param ttlSeconds - Optional TTL to set after incrementing
    * @returns The new counter value
    */
-  async incr(key: string, ttlSeconds = 0): Promise<number> {
+  async incr(key: string, ttlSeconds = 0, fixedWindow = false): Promise<number> {
     key = this.key(key);
     // One atomic round trip: a counter must never be left without its TTL.
     if (!ttlSeconds) return this._client.incr(key);
-    const script =
-      "local n = redis.call('INCR', KEYS[1]); redis.call('EXPIRE', KEYS[1], ARGV[1]); return n";
+    const script = fixedWindow
+      ? "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return n"
+      : "local n = redis.call('INCR', KEYS[1]); redis.call('EXPIRE', KEYS[1], ARGV[1]); return n";
     if (this._driver === 'upstash')
       return Number(await (this._client as UpstashRedis).eval(script, [key], [ttlSeconds]));
     return Number(await (this._client as IORedis).eval(script, 1, key, ttlSeconds));
+  }
+
+  /** Atomic fixed window: rejected increments never extend the first expiry. */
+  async incrFixedWindow(key: string, ttlSeconds: number): Promise<number> {
+    return this.incr(key, ttlSeconds, true);
   }
 
   async exists(key: string): Promise<boolean> {
