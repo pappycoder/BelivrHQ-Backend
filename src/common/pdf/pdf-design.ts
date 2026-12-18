@@ -1,5 +1,3 @@
-import { join } from 'path';
-
 export const PDF_COLORS = {
   navy: '#06494A',
   blue: '#526F4A',
@@ -11,11 +9,21 @@ export const PDF_COLORS = {
 };
 
 /** Assets are copied into dist by Nest, so no network request is needed. */
-const asset = (name: string) => join(__dirname, '../../assets/pdf', name);
+// Static references let the serverless file tracer include every required asset.
+const PDF_ASSETS: Record<string, string> = {
+  'BelivrHQPrint-Regular.ttf': require.resolve('../../assets/pdf/BelivrHQPrint-Regular.ttf'),
+  'BelivrHQPrint-Bold.ttf': require.resolve('../../assets/pdf/BelivrHQPrint-Bold.ttf'),
+  'belivrhq-lockup-light.png': require.resolve('../../assets/pdf/belivrhq-lockup-light.png'),
+};
+export const pdfAsset = (name: string) => {
+  const asset = PDF_ASSETS[name];
+  if (!asset) throw new Error('Unknown PDF asset');
+  return asset;
+};
 
 export function preparePdf(doc: PDFKit.PDFDocument): void {
-  doc.registerFont('BelivrHQSans', asset('BelivrHQPrint-Regular.ttf'));
-  doc.registerFont('BelivrHQSans-Bold', asset('BelivrHQPrint-Bold.ttf'));
+  doc.registerFont('BelivrHQSans', pdfAsset('BelivrHQPrint-Regular.ttf'));
+  doc.registerFont('BelivrHQSans-Bold', pdfAsset('BelivrHQPrint-Bold.ttf'));
   doc.font('BelivrHQSans');
 }
 
@@ -50,7 +58,7 @@ export function drawPdfHeader(
       .fillColor('#53CBB2')
       .text('Powered by BelivrHQ', textX, 88, { lineBreak: false });
   } else {
-    doc.image(asset('belivrhq-lockup-light.png'), 40, 36, { fit: [170, 40] });
+    doc.image(pdfAsset('belivrhq-lockup-light.png'), 40, 36, { fit: [170, 40] });
   }
   doc
     .font('BelivrHQSans-Bold')

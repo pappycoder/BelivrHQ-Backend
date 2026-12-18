@@ -564,6 +564,33 @@ describe('AppointmentsService', () => {
       expect(visitorWhere.deleted_at).toBeNull();
     });
 
+    it('searches visitor names through appointment access without loading unrelated profiles', async () => {
+      model('profile').findFirst.mockResolvedValueOnce(scopeRow());
+      model('visitor').findMany.mockResolvedValueOnce([
+        { id: VISITOR, first_name: 'Grace', last_name: 'Mensah' },
+      ]);
+      const result = await service.listContacts(CHURCH, SEC, {
+        kind: 'who',
+        includeVisitors: true,
+        role: 'visitor',
+        search: 'Grace',
+      });
+      expect(result.data.map((c) => c.name)).toEqual(['Grace Mensah']);
+      expect(model('profile').findMany).not.toHaveBeenCalled();
+      expect(model('visitor').findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            church_id: CHURCH,
+            deleted_at: null,
+            OR: expect.arrayContaining([
+              { first_name: { contains: 'Grace', mode: 'insensitive' } },
+            ]),
+          }),
+          take: 200,
+        }),
+      );
+    });
+
     it('lists pastor participants church-wide for an HQ booker', async () => {
       model('profile').findFirst.mockResolvedValueOnce(
         scopeRow({ is_admin_hq: true, branch_id: BRANCH_B, branch: { is_headquarters: true } }),

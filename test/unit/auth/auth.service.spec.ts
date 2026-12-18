@@ -197,7 +197,7 @@ describe('AuthService', () => {
     // Published web payload: independent of the API constant so version drift fails here.
     const publishedWebAcceptance = {
       termsAccepted: true,
-      acceptedTermsVersion: '2026-12-13',
+      acceptedTermsVersion: '2026-12-18',
     } as const;
     const validDto: RegisterDto = {
       email: 'pastor@gracecommunity.com',
@@ -342,8 +342,9 @@ describe('AuthService', () => {
         expect(companyEmails.dispatch).toHaveBeenCalledWith('registration/event');
 
         expect(result).toEqual({
+          freeTrial: true,
+          trialEndsAt: expect.any(String),
           requiresEmailConfirmation: !hasSession,
-          registrationCheckoutToken: expect.any(String),
           userId: mockUserId,
           email: validDto.email,
           profileId: mockProfileId,
@@ -492,7 +493,7 @@ describe('AuthService', () => {
       expect(resendSignupMock).toHaveBeenCalledWith({
         type: 'signup',
         email: credentials.email,
-        options: { emailRedirectTo: 'https://church-os-web.vercel.app/login' },
+        options: { emailRedirectTo: 'https://church-os-web.vercel.app/confirm-email' },
       });
       expect(result).not.toHaveProperty('accessToken');
       expect(result).not.toHaveProperty('refreshToken');

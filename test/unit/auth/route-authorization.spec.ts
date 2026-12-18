@@ -21,6 +21,8 @@ const exceptions: Record<string, string[]> = {
   // Provider signatures plus server verification authenticate subscription callbacks.
   'billing/billing.controller.ts': ['webhook', 'catalog'],
   'auth/auth.controller.ts': [
+    // Public confirmation validates a provider credential; resend requires a login-issued expiring challenge.
+    'confirmEmail',
     'session',
     'register',
     'login',
@@ -69,6 +71,9 @@ const exceptions: Record<string, string[]> = {
     'getAttendanceHistory',
   ],
   'notifications/notifications.controller.ts': [
+    // Own-profile preferences only; identity and church come from JwtAuthGuard.
+    'getPreferences',
+    'savePreferences',
     'listNotifications',
     'getUnreadCount',
     'bulkMarkAsRead',
@@ -123,6 +128,7 @@ const publicRoutes = new Set([
   'integrations/integration-callbacks.controller.ts:verify',
   'integrations/integration-callbacks.controller.ts:receive',
   'integrations/payment-callbacks.controller.ts:receive',
+  'auth/auth.controller.ts:confirmEmail',
   'auth/auth.controller.ts:register',
   'auth/auth.controller.ts:login',
   'auth/auth.controller.ts:completeTwoFactorLogin',

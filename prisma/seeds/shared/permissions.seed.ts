@@ -1,3 +1,4 @@
+import { SHARED_ACCESS } from '../../../src/auth/shared-access';
 /**
  * @file permissions.seed.ts
  * @description Default roles, permissions, and role-permission mappings seed data.
@@ -174,6 +175,11 @@ export function generateAllPermissions(): { name: string; resource: string; acti
     action: 'read',
   });
   permissions.push({ name: 'media:restricted:read', resource: 'media:restricted', action: 'read' });
+  for (const name of SHARED_ACCESS) {
+    if (permissions.some((permission) => permission.name === name)) continue;
+    const [resource, action] = name.split(':');
+    permissions.push({ name, resource, action });
+  }
   return permissions;
 }
 
@@ -490,6 +496,13 @@ export async function seedPermissions(prisma: PrismaClient): Promise<void> {
       console.log(
         `Default roles: ${existing.length} existing roles skipped; ${missing.length} to create.`,
       );
+      await tx.permission.createMany({
+        data: SHARED_ACCESS.map((name) => {
+          const [resource, action] = name.split(':');
+          return { name, resource, action };
+        }),
+        skipDuplicates: true,
+      });
       if (!missing.length) return;
 
       const catalog = generateAllPermissions();
