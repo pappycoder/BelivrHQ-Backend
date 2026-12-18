@@ -17,6 +17,7 @@ import PDFDocument from 'pdfkit';
 import {
   PDF_COLORS as colors,
   preparePdf,
+  pdfAsset,
   drawPdfHeader,
   drawPdfFooters,
 } from '../../common/pdf/pdf-design';
@@ -74,6 +75,8 @@ export class ReceiptService {
     return new Promise((resolve, reject) => {
       try {
         const doc = new PDFDocument({
+          // Avoid PDFKit's implicit dynamically loaded standard font in serverless bundles.
+          font: pdfAsset('BelivrHQPrint-Regular.ttf'),
           size: 'A4',
           margins: { top: 145, bottom: 72, left: 50, right: 50 },
           bufferPages: true,

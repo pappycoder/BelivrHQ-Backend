@@ -1,3 +1,4 @@
+import { SHARED_ACCESS, isSharedAccess } from '../shared-access';
 import {
   churchEntitlements,
   assertPlanFeature,
@@ -82,6 +83,7 @@ export interface RoleWithPermissions {
   isChurchOwned: boolean;
   /** Template defaults cannot be revoked by church overrides. */
   defaultPermissionIds?: string[];
+  baselinePermissionIds?: string[];
 }
 
 /** Input for creating a church-owned custom role. */
@@ -131,7 +133,7 @@ export class PermissionsService {
     if (permissions.includes('emails:read') && !permissions.includes('emails:create')) {
       permissions.push('emails:create');
     }
-    return permissions;
+    return [...new Set([...permissions, ...SHARED_ACCESS])];
   }
 
   /**
@@ -404,6 +406,10 @@ export class PermissionsService {
           }
         }
 
+        const baselinePermissionIds = permissions
+          .filter((p) => isSharedAccess(p.name))
+          .map((p) => p.id);
+        for (const id of baselinePermissionIds) effectiveIds.add(id);
         const rolePerms = permissions.filter((p: PermissionDto) => effectiveIds.has(p.id));
 
         return {
@@ -476,6 +482,10 @@ export class PermissionsService {
       }
     }
 
+    const baselinePermissionIds = permissions
+      .filter((p) => isSharedAccess(p.name))
+      .map((p) => p.id);
+    for (const id of baselinePermissionIds) effectiveIds.add(id);
     const rolePerms = permissions.filter((p: PermissionDto) => effectiveIds.has(p.id));
 
     return {
@@ -486,6 +496,7 @@ export class PermissionsService {
       isCustomized,
       isChurchOwned: isOwned,
       defaultPermissionIds,
+      baselinePermissionIds,
     };
   }
 
@@ -525,11 +536,13 @@ export class PermissionsService {
       // Absolute replacement of the role's own permission set.
       await this.prisma.$transaction([
         this.prisma.rolePermission.deleteMany({ where: { role_id: role.id } }),
-        ...validPermissionIds.map((permissionId: string) =>
-          this.prisma.rolePermission.create({
-            data: { role_id: role.id, permission_id: permissionId },
-          }),
-        ),
+        this.prisma.rolePermission.createMany({
+          data: validPermissionIds.map((permissionId) => ({
+            role_id: role.id,
+            permission_id: permissionId,
+          })),
+          skipDuplicates: true,
+        }),
       ]);
     } else {
       // Prevent removing critical permissions from the church_admin template.
@@ -563,15 +576,14 @@ export class PermissionsService {
         this.prisma.churchRolePermission.deleteMany({
           where: { church_id: churchId, role_name: roleName },
         }),
-        ...validPermissionIds.map((permissionId: string) =>
-          this.prisma.churchRolePermission.create({
-            data: {
-              church_id: churchId,
-              role_name: roleName,
-              permission_id: permissionId,
-            },
-          }),
-        ),
+        this.prisma.churchRolePermission.createMany({
+          data: validPermissionIds.map((permissionId) => ({
+            church_id: churchId,
+            role_name: roleName,
+            permission_id: permissionId,
+          })),
+          skipDuplicates: true,
+        }),
       ]);
     }
 

@@ -9,8 +9,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RegisterResponseDto {
-  @ApiProperty({ description: 'Registration billing credential; never a dashboard session' })
-  registrationCheckoutToken!: string;
+  @ApiPropertyOptional() freeTrial?: boolean;
+  @ApiPropertyOptional() trialEndsAt?: string;
+  @ApiPropertyOptional({
+    description:
+      'Paid registration billing credential; absent for free trials; never a dashboard session',
+  })
+  registrationCheckoutToken?: string;
 
   @ApiPropertyOptional()
   requiresEmailConfirmation?: boolean;

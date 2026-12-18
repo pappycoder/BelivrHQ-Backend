@@ -1,3 +1,4 @@
+import { subscriptionEnd } from '../billing/plans';
 import { errorDiagnostic } from '../common/privacy';
 import { createRegistrationCheckout } from './registration-checkout';
 import { registrationLegalAcceptance } from './registration-legal-acceptance';
@@ -70,6 +71,23 @@ export class AuthService {
     private readonly accountEmails: AccountEmailService,
   ) {}
 
+  async confirmEmail(token: string): Promise<{ verified: true }> {
+    // Provider redirects carry a one-use signup session. Validate it server-side,
+    // then close only that session; normal password and MFA sign-in are still required.
+    const client = this.supabase.createAuthClient();
+    const { data, error } = await client.auth.getUser(token);
+    if (error || !data.user?.email_confirmed_at)
+      throw new BadRequestException(
+        'This confirmation link is invalid or expired. Request a new link from sign in.',
+      );
+    const { error: revokeError } = await this.supabase.client.auth.admin.signOut(token, 'local');
+    if (revokeError)
+      throw new ServiceUnavailableException(
+        'Confirmation could not be completed. Please try again.',
+      );
+    return { verified: true };
+  }
+
   /**
    * Registers a new church admin user.
    *
@@ -86,6 +104,13 @@ export class AuthService {
    */
   async register(dto: RegisterDto): Promise<RegisterResponseDto> {
     const legalAcceptance = registrationLegalAcceptance(dto);
+    const freeTrial = !dto.plan || dto.plan === 'free_trial';
+    const selectedPlan = freeTrial
+      ? ('essentials' as const)
+      : (dto.plan as 'essentials' | 'community' | 'network');
+    const selectedCycle = freeTrial ? ('monthly' as const) : (dto.billingCycle ?? 'monthly');
+    const trialStart = new Date();
+    const trialEnd = subscriptionEnd(trialStart, 'monthly');
     // TODO: Change Supabase rate limit back to 30/5mins after testing (currently set to 3000/5mins)
     // Create Supabase Auth user
     const { data: authData, error: authError } = await this.supabase
@@ -94,7 +119,8 @@ export class AuthService {
         email: dto.email,
         password: dto.password,
         options: {
-          emailRedirectTo: new URL('/login', this.config.getOrThrow<string>('WEB_URL')).href,
+          emailRedirectTo: new URL('/confirm-email', this.config.getOrThrow<string>('WEB_URL'))
+            .href,
           data: {
             first_name: dto.firstName,
             last_name: dto.lastName,
@@ -149,8 +175,26 @@ export class AuthService {
         await tx.platformSubscription.create({
           data: {
             church_id: church.id,
-            plan: dto.plan ?? 'essentials',
-            cycle: dto.billingCycle ?? 'monthly',
+            plan: selectedPlan,
+            cycle: selectedCycle,
+            ...(freeTrial
+              ? {
+                  period_started_at: trialStart,
+                  paid_until: trialEnd,
+                  access_grants: {
+                    grants: [
+                      {
+                        reference: `trial/registration/${userId}`,
+                        plan: 'essentials',
+                        cycle: 'monthly',
+                        start: trialStart.toISOString(),
+                        end: trialEnd.toISOString(),
+                        state: 'clear',
+                      },
+                    ],
+                  },
+                }
+              : {}),
           },
         });
 
@@ -175,8 +219,9 @@ export class AuthService {
           email: dto.email,
           churchName: church.name,
           firstName: dto.firstName,
-          plan: dto.plan ?? 'essentials',
-          cycle: dto.billingCycle ?? 'monthly',
+          plan: selectedPlan,
+          cycle: selectedCycle,
+          freeTrial,
           requiresEmailConfirmation: !authData.session,
         });
         return { church, profile, emailEvent };
@@ -225,14 +270,18 @@ export class AuthService {
       await this.companyEmails.dispatch(result.emailEvent);
       this.logger.log('Account registered');
 
-      // Signup grants billing access only; sign-in remains a separate step.
-      const registrationCheckoutToken = createRegistrationCheckout(this.config, {
-        userId,
-        churchId: result.church.id,
-        profileId: result.profile.id,
-      });
+      // Paid signup grants billing access only. Free trials proceed to normal sign-in.
+      const registrationCheckoutToken = freeTrial
+        ? undefined
+        : createRegistrationCheckout(this.config, {
+            userId,
+            churchId: result.church.id,
+            profileId: result.profile.id,
+          });
       return {
-        registrationCheckoutToken,
+        ...(registrationCheckoutToken ? { registrationCheckoutToken } : {}),
+        freeTrial,
+        ...(freeTrial ? { trialEndsAt: trialEnd.toISOString() } : {}),
         requiresEmailConfirmation: !authData.session,
         userId,
         email: dto.email,
@@ -361,7 +410,8 @@ export class AuthService {
         type: 'signup',
         email: pending.email,
         options: {
-          emailRedirectTo: new URL('/login', this.config.getOrThrow<string>('WEB_URL')).href,
+          emailRedirectTo: new URL('/confirm-email', this.config.getOrThrow<string>('WEB_URL'))
+            .href,
         },
       }));
     } catch {

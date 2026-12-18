@@ -1,3 +1,4 @@
+import { SHARED_ACCESS } from '../../../src/auth/shared-access';
 /**
  * @file permissions.service.spec.ts
  * @description Unit tests for PermissionsService — global templates,
@@ -260,7 +261,14 @@ describe('PermissionsService', () => {
       expect(prisma.rolePermission.deleteMany).toHaveBeenCalledWith({
         where: { role_id: ownedRole.id },
       });
-      expect(prisma.rolePermission.create).toHaveBeenCalledTimes(2);
+      expect(prisma.rolePermission.create).not.toHaveBeenCalled();
+      expect(prisma.rolePermission.createMany).toHaveBeenCalledWith({
+        data: [
+          { role_id: ownedRole.id, permission_id: 'p-members-read' },
+          { role_id: ownedRole.id, permission_id: 'p-giving-read' },
+        ],
+        skipDuplicates: true,
+      });
       expect(prisma.churchRolePermission.deleteMany).not.toHaveBeenCalled();
       expect(redis.del).toHaveBeenCalledWith(`perms:v31:${churchId}:media_team`);
     });
@@ -277,8 +285,9 @@ describe('PermissionsService', () => {
       expect(prisma.churchRolePermission.deleteMany).toHaveBeenCalledWith({
         where: { church_id: churchId, role_name: 'secretary' },
       });
-      expect(prisma.churchRolePermission.create).toHaveBeenCalledWith({
-        data: { church_id: churchId, role_name: 'secretary', permission_id: 'p-members-read' },
+      expect(prisma.churchRolePermission.createMany).toHaveBeenCalledWith({
+        data: [{ church_id: churchId, role_name: 'secretary', permission_id: 'p-members-read' }],
+        skipDuplicates: true,
       });
       expect(prisma.rolePermission.deleteMany).not.toHaveBeenCalled();
     });
@@ -428,7 +437,7 @@ describe('PermissionsService', () => {
       );
 
       expect(await service.getUserPermissions(churchId, ['senior_pastor', 'custom_admin'])).toEqual(
-        ['members:read'],
+        ['members:read', ...SHARED_ACCESS],
       );
       expect(redis.get).not.toHaveBeenCalled();
     });
@@ -486,7 +495,7 @@ describe('PermissionsService', () => {
 
       const perms = await service.getUserPermissions(churchId, ['secretary', 'media_team']);
 
-      expect(perms.sort()).toEqual(['giving:read', 'members:read']);
+      expect(perms.sort()).toEqual(['giving:read', 'members:read', ...SHARED_ACCESS].sort());
     });
   });
 
@@ -554,9 +563,11 @@ describe('PermissionsService', () => {
         .mockResolvedValueOnce([{ permission: { name: 'members:read' } }]);
       expect(await service.getPermissionsForRole(churchId, ownedRole.name)).toEqual([
         'members:delete',
+        ...SHARED_ACCESS,
       ]);
       expect(await service.getPermissionsForRole(churchId, ownedRole.name)).toEqual([
         'members:read',
+        ...SHARED_ACCESS,
       ]);
       expect(redis.get).not.toHaveBeenCalled();
       expect(redis.set).not.toHaveBeenCalled();

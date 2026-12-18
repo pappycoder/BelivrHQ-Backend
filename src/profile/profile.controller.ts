@@ -214,6 +214,16 @@ export class ProfileController {
     return this.authService.regenerateRecoveryCodes(user.sub, dto.code);
   }
 
+  @Get('role-options')
+  @RequirePermissions('profiles:read')
+  @ApiGetEndpoint(
+    'List staff role filter options',
+    'Returns built-in and church-owned role names and labels, without permission details.',
+  )
+  async roleOptions(@Request() req: AuthenticatedRequest) {
+    return this.profileService.listRoleOptions(req.profile?.church_id || '');
+  }
+
   /**
    * List all profiles for the church (paginated, filterable).
    */

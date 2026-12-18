@@ -1,3 +1,4 @@
+import { ConfirmEmailDto } from './dto/confirm-email.dto';
 import { ApiBotProtection } from '../bot-protection/api-bot-protection.decorator';
 import { AcceptInvitationDto } from './dto/accept-invitation.dto';
 /**
@@ -52,6 +53,15 @@ import { RateLimit, RateLimitGuard, RATE_LIMITS } from '../common/guards/rate-li
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
+
+  @Post('email/confirm')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(RATE_LIMITS.auth)
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  confirmEmail(@Body() dto: ConfirmEmailDto) {
+    return this.authService.confirmEmail(dto.token);
+  }
 
   @Get('session')
   @UseGuards(JwtAuthGuard)

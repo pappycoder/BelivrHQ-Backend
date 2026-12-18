@@ -111,9 +111,57 @@ describe('Platform subscriptions', () => {
     );
   });
   async function checkout(churchId: string, email: string, dto: CheckoutDto) {
+    dto = { currency: 'USD', ...dto };
     const quote = await service.quote(churchId, dto);
     return service.checkout(churchId, email, { ...dto, quoteId: quote.quoteId });
   }
+
+  it('defaults omitted checkout currency to NGN', async () => {
+    jest
+      .spyOn(pricing, 'exchange')
+      .mockResolvedValue({ rate: 1500, updatedAt: '2026-12-18T00:00:00Z' });
+    const quote = await service.quote('church-a', {
+      plan: 'essentials',
+      cycle: 'monthly',
+      gateway: 'flutterwave',
+    });
+    expect(quote).toMatchObject({ currency: 'NGN', amount: 7500 });
+  });
+  it.each(['essentials', 'community', 'network'] as const)(
+    'charges the full %s fee when converting a registration trial to paid access',
+    async (plan) => {
+      const start = new Date(Date.now() - 86400000),
+        end = new Date(Date.now() + 29 * 86400000);
+      prisma.platformSubscription.findUniqueOrThrow.mockResolvedValue({
+        plan: 'essentials',
+        cycle: 'monthly',
+        paid_until: end,
+        period_started_at: start,
+        access_grants: {
+          grants: [
+            {
+              reference: 'trial/registration/new-admin',
+              plan: 'essentials',
+              cycle: 'monthly',
+              start: start.toISOString(),
+              end: end.toISOString(),
+              state: 'clear',
+            },
+          ],
+        },
+      });
+      const quote = await service.quote('church-a', {
+        plan,
+        cycle: 'monthly',
+        gateway: 'flutterwave',
+        currency: 'USD',
+      });
+      expect(quote).toMatchObject({
+        intent: 'trial_upgrade',
+        amount: SUBSCRIPTION_PLANS[plan].monthly,
+      });
+    },
+  );
 
   describe('provider adjustment reconciliation and historical access recovery', () => {
     const date = new Date('2026-01-01T00:00:00Z');
@@ -925,6 +973,7 @@ describe('Platform subscriptions', () => {
         paid_until: new Date('2026-10-31T00:00:00Z'),
       });
       const quote = await service.quote('church-a', {
+        currency: 'USD',
         plan: 'community',
         cycle: 'monthly',
         gateway: 'flutterwave',
@@ -961,7 +1010,12 @@ describe('Platform subscriptions', () => {
     expect(companyEmails.enqueueSubscription).not.toHaveBeenCalled();
   });
   it('does not silently substitute a different pending quote from another tab', async () => {
-    const dto: CheckoutDto = { plan: 'essentials', cycle: 'monthly', gateway: 'flutterwave' };
+    const dto: CheckoutDto = {
+      currency: 'USD',
+      plan: 'essentials',
+      cycle: 'monthly',
+      gateway: 'flutterwave',
+    };
     const quoted = await service.quote('church-a', dto);
     prisma.subscriptionPayment.findFirst.mockResolvedValue({
       ...payment,
@@ -1008,7 +1062,12 @@ describe('Platform subscriptions', () => {
     );
   });
   it('requires a quote and rejects expired, cross-church and changed-currency quotes', async () => {
-    const dto: CheckoutDto = { plan: 'essentials', cycle: 'monthly', gateway: 'flutterwave' };
+    const dto: CheckoutDto = {
+      currency: 'USD',
+      plan: 'essentials',
+      cycle: 'monthly',
+      gateway: 'flutterwave',
+    };
     await expect(service.checkout('church-a', 'admin@example.org', dto)).rejects.toThrow(
       'fresh payment quote',
     );

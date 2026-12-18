@@ -311,8 +311,8 @@ describe('NotificationsService', () => {
         'Welcome to BelivrHQ',
       );
 
-      expect(result.title).toBe('Welcome');
-      expect(result.type).toBe('system');
+      expect(result?.title).toBe('Welcome');
+      expect(result?.type).toBe('system');
     });
   });
 

@@ -497,12 +497,15 @@ export class AppointmentsService {
       }
     }
 
-    const profiles = await this.prisma.profile.findMany({
-      where: profileWhere,
-      take: Math.min(q.limit ?? 200, 200),
-      orderBy: [{ first_name: 'asc' }, { last_name: 'asc' }],
-      include: { branch: { select: { id: true, name: true } } },
-    });
+    const profiles =
+      q.role === 'visitor'
+        ? []
+        : await this.prisma.profile.findMany({
+            where: profileWhere,
+            take: Math.min(q.limit ?? 200, 200),
+            orderBy: [{ first_name: 'asc' }, { last_name: 'asc' }],
+            include: { branch: { select: { id: true, name: true } } },
+          });
 
     const data = profiles.map((p) => this.mapContact(p, kind));
 
@@ -512,8 +515,16 @@ export class AppointmentsService {
         deleted_at: null,
         archived_at: q.archived === true ? { not: null } : null,
       };
+      if (q.search?.trim()) {
+        const search = q.search.trim();
+        visitorWhere.OR = [
+          { first_name: { contains: search, mode: 'insensitive' } },
+          { last_name: { contains: search, mode: 'insensitive' } },
+        ];
+      }
       const visitorRows = await this.prisma.visitor.findMany({
         where: visitorWhere,
+        take: Math.min(q.limit ?? 200, 200),
         orderBy: { first_name: 'asc' },
       });
       const visitorContacts = (visitorRows as VisitorLike[]).map((v) => this.mapVisitorContact(v));
