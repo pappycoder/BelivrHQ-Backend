@@ -685,7 +685,7 @@ export class GivingService {
               'giving',
               'Giving Confirmed',
               `Your ${payment.category?.name ?? 'Offering'} of ${payment.currency} ${payment.amount.toLocaleString()} has been received. Receipt: ${receiptNumber ?? ''}`,
-              { transactionId: payment.id, receiptNumber },
+              { transactionId: payment.id, receiptNumber, mandatory: true },
             )
             .catch(() => this.logger.warn('Payment notification could not be delivered'));
       }
@@ -1182,7 +1182,7 @@ export class GivingService {
             'giving',
             'Giving Recorded',
             `Your ${categoryName} of ${dto.currency || 'NGN'} ${dto.amount.toLocaleString()} has been recorded. Receipt: ${receiptNumber}`,
-            { transactionId: transaction.id, receiptNumber },
+            { transactionId: transaction.id, receiptNumber, mandatory: true },
           )
           .catch((err) => this.logger.warn(`Notification failed: ${(err as Error).message}`));
       }

@@ -1,8 +1,14 @@
 {
-  "moduleFileExtensions": ["js", "json", "ts"],
+  "moduleFileExtensions": [
+    "js",
+    "json",
+    "ts"
+  ],
   "rootDir": "..",
   "testEnvironment": "node",
-  "setupFiles": ["<rootDir>/test/e2e-env.ts"],
+  "setupFiles": [
+    "<rootDir>/test/e2e-env.ts"
+  ],
   "testRegex": ".e2e-spec.ts$",
   "transform": {
     "^.+/node_modules/unicode-properties/binaryTrie\\.node\\.js$": "<rootDir>/test/fontkit-node-transformer.cjs",
@@ -21,5 +27,8 @@
   "maxWorkers": 1,
   "transformIgnorePatterns": [
     "/node_modules/(?!@nestjs/(?:config|bullmq|bull-shared)/|(?:fontkit|unicode-properties|unicode-trie|linebreak|png-js|dfa)/)"
+  ],
+  "modulePathIgnorePatterns": [
+    "<rootDir>/.ops/"
   ]
 }

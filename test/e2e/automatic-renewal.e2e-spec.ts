@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -7,7 +8,7 @@ import { RECURRING_CONSENT_VERSION } from '../../src/billing/recurring-policy';
 import { PaymentVerifyResult } from '../../src/giving/services/payment-gateway.interface';
 import { subscriptionEnd } from '../../src/billing/plans';
 
-describe('Verified cards, free Essentials month and automatic renewals (local PostgreSQL)', () => {
+describe('Paid card setup, historical trial reconciliation and automatic renewals (local PostgreSQL)', () => {
   const prisma = new PrismaService();
   const config = new ConfigService({
     WEB_URL: 'http://localhost:3107',
@@ -32,6 +33,8 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
   let transaction = 100;
   let exchangeRate = 1;
   beforeEach(async () => {
+    config.set('FLUTTERWAVE_SECRET_KEY', '');
+    config.set('VERCEL_ENV', 'preview');
     id = randomUUID();
     exchangeRate = 1;
     await prisma.church.create({ data: { id, name: 'Grace Community Church' } });
@@ -123,6 +126,82 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     verified.set(result.reference, payment);
     return { quote, result, payment };
   }
+  // Historical provider checkouts were initialized before registration-only trials.
+  // Seed that durable pending ledger explicitly; never request a new card trial.
+  async function initializedLegacyTrial(cycle: 'monthly' | 'annual' = 'monthly', currency = 'USD') {
+    const reference = 'BHQSUB_' + randomUUID().replaceAll('-', '');
+    const quote = {
+      ...(await billing.quote(id, {
+        plan: 'essentials',
+        cycle,
+        currency,
+        gateway: 'flutterwave',
+        autoRenew: true,
+      })),
+      amount: exchangeRate,
+      usdAmount: 1,
+      renewBy: subscriptionEnd(new Date(), 'monthly').toISOString(),
+    };
+    quote.recurring = { ...quote.recurring!, trial: true };
+    await prisma.subscriptionPayment.create({
+      data: {
+        church_id: id,
+        reference,
+        billing_email: 'grace@example.test',
+        gateway: 'flutterwave',
+        plan: 'essentials',
+        cycle,
+        currency,
+        amount: quote.amount,
+        intent: 'card_verification',
+        base_plan: 'essentials',
+        status: 'pending',
+        checkout_url: 'https://checkout.flutterwave.com/test',
+        pricing_snapshot: {
+          ...quote,
+          consentAt: new Date().toISOString(),
+        } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    const result = await billing.checkout(id, 'grace@example.test', {
+      plan: 'essentials',
+      cycle,
+      currency,
+      gateway: 'flutterwave',
+      autoRenew: true,
+      quoteId: quote.quoteId,
+      recurringConsentVersion: RECURRING_CONSENT_VERSION,
+      callbackOrigin: 'http://localhost:3107',
+    });
+    expect(result.reference).toBe(reference);
+    expect(provider.initializeTransaction).not.toHaveBeenCalled();
+    const payment: PaymentVerifyResult = {
+      reference,
+      currency,
+      amount: quote.amount,
+      status: 'success',
+      channel: 'card',
+      customerEmail: 'grace@example.test',
+      paidAt: new Date().toISOString(),
+      providerTransactionId: String(++transaction),
+      card: { token: 'flw-test-' + id, brand: 'VISA', last4: '4242', expiry: '12/30' },
+    };
+    verified.set(reference, payment);
+    return { quote, result, payment };
+  }
+  it.each(['monthly', 'annual'] as const)(
+    'charges paid Essentials %s at its full fee without a new trial',
+    async (cycle) => {
+      const { quote, result } = await checkout('essentials', cycle);
+      expect(quote.amount).toBe(cycle === 'annual' ? 57 : 5);
+      expect(quote.recurring?.trial).toBe(false);
+      await billing.verify(id, result.reference);
+      expect(provider.refundVerification).not.toHaveBeenCalled();
+      const status = await billing.status(id);
+      expect(status.active).toBe(true);
+      expect(status.renewal?.trialEndsAt).toBeFalsy();
+    },
+  );
   async function makeDue(ageMs = 1000) {
     const due = new Date(Date.now() - ageMs);
     const current = await prisma.platformSubscription.findUniqueOrThrow({
@@ -139,10 +218,63 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     await prisma.billingMandate.update({ where: { church_id: id }, data: { next_charge_at: due } });
     return due;
   }
+  it('accepts a sandbox customer alias while retaining the registered email and refund idempotency', async () => {
+    config.set('FLUTTERWAVE_SECRET_KEY', 'FLWSECK_TEST-fixture');
+    const { result, payment } = await initializedLegacyTrial();
+    verified.set(result.reference, {
+      ...payment,
+      customerEmail: 'ravesb_0123456789abcdef0123_merchant@example.test',
+    });
+    await billing.verify(id, result.reference);
+    await billing.verify(id, result.reference);
+    const mandate = await prisma.billingMandate.findUniqueOrThrow({ where: { church_id: id } });
+    expect(mandate.billing_email).toBe('grace@example.test');
+    expect((await billing.status(id)).active).toBe(true);
+    expect(provider.refundVerification).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ['FLWSECK-live-fixture', 'preview', 'ravesb_0123456789abcdef0123_merchant@example.test'],
+    ['FLWSECK_TEST-fixture', 'production', 'ravesb_0123456789abcdef0123_merchant@example.test'],
+    ['FLWSECK_TEST-fixture', 'preview', 'unrelated@example.test'],
+  ])('keeps mismatches under review for %s / %s / %s', async (key, environment, email) => {
+    config.set('FLUTTERWAVE_SECRET_KEY', key);
+    config.set('VERCEL_ENV', environment);
+    const { result, payment } = await initializedLegacyTrial();
+    verified.set(result.reference, { ...payment, customerEmail: email });
+    await expect(billing.verify(id, result.reference)).rejects.toThrow(
+      'verification requires review',
+    );
+    expect((await billing.status(id)).active).toBe(false);
+    expect(await prisma.billingMandate.findUnique({ where: { church_id: id } })).toBeNull();
+    const saved = await prisma.subscriptionPayment.findUniqueOrThrow({
+      where: { reference: result.reference },
+    });
+    expect(saved.application_status).toBe('review');
+  });
+  it.each(['reference', 'amount', 'currency', 'card'] as const)(
+    'sandbox email allowance preserves the %s check',
+    async (field) => {
+      config.set('FLUTTERWAVE_SECRET_KEY', 'FLWSECK_TEST-fixture');
+      const { result, payment } = await initializedLegacyTrial();
+      verified.set(result.reference, {
+        ...payment,
+        customerEmail: 'ravesb_0123456789abcdef0123_merchant@example.test',
+        ...{
+          reference: { reference: 'wrong-reference' },
+          amount: { amount: payment.amount + 1 },
+          currency: { currency: 'NGN' },
+          card: { card: undefined },
+        }[field],
+      });
+      await expect(billing.verify(id, result.reference)).rejects.toThrow();
+      expect((await billing.status(id)).active).toBe(false);
+      expect(await prisma.billingMandate.findUnique({ where: { church_id: id } })).toBeNull();
+    },
+  );
   it.each(['monthly', 'annual'] as const)(
-    'grants exactly one free calendar month on %s Essentials and refunds only the verification charge',
+    'reconciles an already-initialized legacy %s Essentials trial and refunds only its verification charge',
     async (cycle) => {
-      const { quote, result } = await checkout('essentials', cycle);
+      const { quote, result } = await initializedLegacyTrial(cycle);
       expect(quote.amount).toBe(1);
       expect(quote.recurring?.renewalAmount).toBe(cycle === 'annual' ? 57 : 5);
       await billing.verify(id, result.reference);
@@ -180,7 +312,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect(provider.initializeTransaction).not.toHaveBeenCalled();
   });
   it('does not activate a workspace for a successful payment with an unverified card', async () => {
-    const { result, payment } = await checkout();
+    const { result, payment } = await initializedLegacyTrial();
     verified.set(result.reference, { ...payment, card: undefined });
     await expect(billing.verify(id, result.reference)).rejects.toThrow(
       'verification requires review',
@@ -197,7 +329,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect(provider.refundVerification).toHaveBeenCalledTimes(1);
   });
   it('keeps the trial and shows a recoverable refund state after an uncertain refund response', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     provider.refundVerification.mockRejectedValueOnce(new Error('timeout'));
     await billing.verify(id, result.reference);
     await billing.verify(id, result.reference);
@@ -206,7 +338,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect(provider.refundVerification).toHaveBeenCalledTimes(1);
   });
   it('cancels future renewals without shortening trial access, including repeated cancellation', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     const before = (await billing.status(id)).subscription?.paid_until;
     await billing.cancelAutomaticRenewal(id);
@@ -222,7 +354,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
   it.each(['monthly', 'annual'] as const)(
     'charges the first %s renewal once, after the free month, and grants the selected paid period',
     async (cycle) => {
-      const { result } = await checkout('essentials', cycle);
+      const { result } = await initializedLegacyTrial(cycle);
       await billing.verify(id, result.reference);
       const due = await makeDue();
       await Promise.all([worker.charge(id), worker.charge(id)]);
@@ -233,7 +365,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     },
   );
   it('does not repeat a timed-out renewal request or grant paid access from its unverified response', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await makeDue();
     provider.chargeSavedCard.mockRejectedValueOnce(new Error('provider timeout'));
@@ -247,7 +379,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect((await billing.status(id)).renewal?.state).toBe('payment_review');
   });
   it('does not charge an expired token', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await makeDue();
     await prisma.billingMandate.update({
@@ -259,7 +391,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect((await billing.status(id)).renewal?.state).toBe('card_update_required');
   });
   it('preserves cancellation when an already dispatched payment settles afterwards', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await makeDue();
     const charge = provider.chargeSavedCard.getMockImplementation()!;
@@ -289,7 +421,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect(status.active).toBe(true);
   });
   it('retains pending verification and never dispatches a second uncertain charge', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await makeDue();
     provider.chargeSavedCard.mockImplementation(async (input) => {
@@ -310,7 +442,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect((await billing.status(id)).renewal?.state).toBe('processing');
   });
   it('requires review instead of silently catching up an old billing period', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await makeDue();
     await prisma.billingMandate.update({
@@ -322,7 +454,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect((await billing.status(id)).renewal?.state).toBe('review');
   });
   it('does not treat a free trial as paid credit or offer the trial again after cancellation', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await billing.cancelAutomaticRenewal(id);
     const upgrade = await billing.quote(id, {
@@ -335,9 +467,9 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect(upgrade.amount).toBe(10);
     expect((await billing.status(id)).trialEligible).toBe(false);
   });
-  it('converts the approved US$1 verification with the server quote and refunds that exact NGN amount', async () => {
+  it('reconciles a historical NGN verification and refunds its exact frozen amount', async () => {
     exchangeRate = 1500;
-    const { quote, result } = await checkout('essentials', 'monthly', 'NGN');
+    const { quote, result } = await initializedLegacyTrial('monthly', 'NGN');
     expect(quote.amount).toBe(1500);
     expect(quote.recurring?.renewalAmount).toBe(7500);
     await billing.verify(id, result.reference);
@@ -350,7 +482,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     config.set('SUBSCRIPTION_AUTORENEW_ENABLED', 'false');
     config.set('FLUTTERWAVE_NOAUTH_APPROVED', 'false');
     try {
-      const { result } = await checkout();
+      const { result } = await initializedLegacyTrial();
       await billing.verify(id, result.reference);
       const status = await billing.status(id);
       expect(status.active).toBe(true);
@@ -365,7 +497,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     }
   });
   it('allows a daily scheduler to verify a renewal 25 hours after its due time', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     const due = await makeDue(25 * 3600000);
     await worker.charge(id);
@@ -377,7 +509,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
   it.each(['monthly', 'annual'] as const)(
     'reduces legacy %s renewal once without rewriting verified payments',
     async (cycle) => {
-      const { result } = await checkout('essentials', cycle);
+      const { result } = await initializedLegacyTrial(cycle);
       await billing.verify(id, result.reference);
       await prisma.billingMandate.update({
         where: { church_id: id },
@@ -403,7 +535,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     },
   );
   it('reduces a legacy mandate before dispatch even when the administrator has not viewed billing', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await prisma.billingMandate.update({
       where: { church_id: id },
@@ -414,7 +546,7 @@ describe('Verified cards, free Essentials month and automatic renewals (local Po
     expect(provider.chargeSavedCard).toHaveBeenCalledWith(expect.objectContaining({ amount: 5 }));
   });
   it('does not reprice an already-processing payment or reactivate cancellation', async () => {
-    const { result } = await checkout();
+    const { result } = await initializedLegacyTrial();
     await billing.verify(id, result.reference);
     await prisma.billingMandate.update({
       where: { church_id: id },

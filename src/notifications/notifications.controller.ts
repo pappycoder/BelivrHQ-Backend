@@ -1,3 +1,4 @@
+import { NotificationPreferencesDto } from './dto/notification-preferences.dto';
 /**
  * @file notifications.controller.ts
  * @description HTTP endpoints for in-app notification management.
@@ -40,6 +41,21 @@ export class NotificationsController {
 
   private getProfile(req: Record<string, unknown>): { church_id: string; id: string } {
     return req['profile'] as { church_id: string; id: string };
+  }
+
+  @Get('preferences')
+  getPreferences(@Request() req: Record<string, unknown>) {
+    const profile = this.getProfile(req);
+    return this.notificationsService.getPreferences(profile.church_id, profile.id);
+  }
+
+  @Patch('preferences')
+  savePreferences(
+    @Body() dto: NotificationPreferencesDto,
+    @Request() req: Record<string, unknown>,
+  ) {
+    const profile = this.getProfile(req);
+    return this.notificationsService.savePreferences(profile.church_id, profile.id, dto);
   }
 
   /**

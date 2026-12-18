@@ -3,6 +3,7 @@ import { currentRenewalMandate } from './renewal-pricing';
 import { verificationRefundState } from '../giving/services/verification-refund-state';
 import {
   enrollVerifiedCard,
+  verifiedCardEmailMatches,
   RECURRING_CONSENT_VERSION,
   requireVerifiedCardSetup,
   cardSetupReady,
@@ -140,12 +141,8 @@ export class BillingService {
     ]);
     return {
       renewal: await this.renewalStatus(churchId),
-      trialEligible:
-        !subscription?.paid_until &&
-        !(await this.prisma.subscriptionPayment.findFirst({
-          where: { church_id: churchId, status: 'success' },
-        })) &&
-        !(await this.prisma.billingMandate.findUnique({ where: { church_id: churchId } })),
+      // Free access is granted only by registration; never by billing checkout.
+      trialEligible: false,
       automaticRenewalAvailable: this.flutterwave.isConfigured() && cardSetupReady(this.config),
       automaticChargingEnabled: recurringReady(this.config),
       baseCurrency: 'USD',
@@ -368,7 +365,7 @@ export class BillingService {
     const trial = accessGrants(current.access_grants).some(
       (g) => g.reference.startsWith('trial/') && g.state === 'clear' && Date.parse(g.end) > +now,
     );
-    if (trial && plan !== 'essentials')
+    if (trial)
       return {
         intent: 'trial_upgrade',
         amount: price,
@@ -423,20 +420,14 @@ export class BillingService {
         where: { church_id: churchId },
       }),
     );
-    const currency = dto.currency || 'USD';
+    const currency = dto.currency || 'NGN';
     this.pricing.assertGatewayCurrency(dto.gateway, currency);
     const calculated = this.calculateQuote(current, dto.plan, dto.cycle);
     const exchange = await this.pricing.exchange(currency);
     let recurring: RecurringQuote | undefined;
     if (dto.autoRenew) {
       requireVerifiedCardSetup(this.config);
-      const used = await this.prisma.subscriptionPayment.findFirst({
-        where: { church_id: churchId, status: 'success' },
-      });
-      const mandate = await this.prisma.billingMandate.findUnique({
-        where: { church_id: churchId },
-      });
-      const trial = dto.plan === 'essentials' && !current.paid_until && !used && !mandate;
+      const trial = false;
       recurring = {
         pricingRevision: SUBSCRIPTION_PRICING_REVISION,
         enabled: true,
@@ -576,7 +567,11 @@ export class BillingService {
         throw new ConflictException('A checkout is being prepared. Please retry shortly.');
       }
       const quote = await this.pricing.getQuote(churchId, dto.quoteId);
-      const currency = dto.currency || 'USD';
+      if (quote.recurring?.trial)
+        throw new ConflictException(
+          'Free trials now start during registration. Request a fresh paid checkout.',
+        );
+      const currency = dto.currency || 'NGN';
       this.pricing.assertGatewayCurrency(dto.gateway, currency);
       if (
         quote.plan !== dto.plan ||
@@ -998,7 +993,12 @@ export class BillingService {
       (verified.channel !== 'card' ||
         !verified.card?.token ||
         !/^\d{4}$/.test(verified.card.last4) ||
-        verified.customerEmail.toLowerCase() !== payment.billing_email?.toLowerCase())
+        !verifiedCardEmailMatches(
+          this.config,
+          payment.gateway,
+          payment.billing_email,
+          verified.customerEmail,
+        ))
     ) {
       await this.prisma.subscriptionPayment.update({
         where: { reference },

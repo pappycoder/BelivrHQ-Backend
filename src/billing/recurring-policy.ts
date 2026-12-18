@@ -8,6 +8,22 @@ import { PaymentVerifyResult } from '../giving/services/payment-gateway.interfac
 import { subscriptionEnd, SUBSCRIPTION_PRICING_REVISION } from './plans';
 import { reducedRenewalAmount } from './renewal-pricing';
 export const RECURRING_CONSENT_VERSION = '2026-12-13';
+/** Sandbox may return one merchant test identity for different checkout emails. */
+export function verifiedCardEmailMatches(
+  config: ConfigService,
+  gateway: string,
+  expected: string | null,
+  returned: string,
+) {
+  if (!expected || !returned) return false;
+  if (expected.toLowerCase() === returned.toLowerCase()) return true;
+  return (
+    gateway === 'flutterwave' &&
+    /^FLWSECK_TEST-/.test(config.get<string>('FLUTTERWAVE_SECRET_KEY', '')) &&
+    config.get<string>('VERCEL_ENV') !== 'production' &&
+    /^ravesb_[a-f0-9]{20}_[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(returned)
+  );
+}
 export interface RecurringQuote {
   pricingRevision?: string;
   enabled: true;
@@ -46,6 +62,7 @@ export async function enrollVerifiedCard(
     cycle: BillingCycle;
     currency: string;
     amount: number;
+    gateway: string;
     billing_email: string | null;
   },
   verified: PaymentVerifyResult,
@@ -60,8 +77,12 @@ export async function enrollVerifiedCard(
     !card?.token ||
     !/^\d{4}$/.test(card.last4) ||
     !/^\d{2}\/\d{2,4}$/.test(card.expiry) ||
-    !verified.customerEmail ||
-    verified.customerEmail.toLowerCase() !== payment.billing_email?.toLowerCase()
+    !verifiedCardEmailMatches(
+      config,
+      payment.gateway,
+      payment.billing_email,
+      verified.customerEmail,
+    )
   )
     throw new BadRequestException(
       'A verified card tied to your billing email is required. Contact support with your payment reference.',

@@ -1,3 +1,8 @@
+import {
+  NotificationPreferencesDto,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  notificationPreferences,
+} from './dto/notification-preferences.dto';
 /**
  * @file notifications.service.ts
  * @description Service for in-app notification management.
@@ -25,6 +30,28 @@ export class NotificationsService {
     private readonly resendService?: EmailDeliveryService,
     private readonly whatsappService?: WhatsAppService,
   ) {}
+
+  async getPreferences(churchId: string, profileId: string): Promise<NotificationPreferencesDto> {
+    const profile = await this.prisma.profile.findFirst({
+      where: { id: profileId, church_id: churchId },
+      select: { notification_preferences: true },
+    });
+    if (!profile) throw new NotFoundException('Profile not found');
+    return notificationPreferences(profile.notification_preferences);
+  }
+
+  async savePreferences(
+    churchId: string,
+    profileId: string,
+    preferences: NotificationPreferencesDto,
+  ) {
+    const result = await this.prisma.profile.updateMany({
+      where: { id: profileId, church_id: churchId },
+      data: { notification_preferences: { ...preferences } },
+    });
+    if (result.count !== 1) throw new NotFoundException('Profile not found');
+    return preferences;
+  }
 
   /**
    * List notifications for a profile with pagination.
@@ -260,7 +287,15 @@ export class NotificationsService {
     title: string,
     body: string,
     data?: Record<string, unknown>,
-  ): Promise<NotificationResponseDto> {
+  ): Promise<NotificationResponseDto | null> {
+    // Only optional in-app categories can be muted. Mandatory system messages remain enabled.
+    if (
+      Object.prototype.hasOwnProperty.call(DEFAULT_NOTIFICATION_PREFERENCES, type) &&
+      data?.mandatory !== true
+    ) {
+      const preferences = await this.getPreferences(churchId, profileId);
+      if (!preferences[type as keyof NotificationPreferencesDto]) return null;
+    }
     const notification = await this.prisma.notification.create({
       data: {
         church_id: churchId,
@@ -294,17 +329,15 @@ export class NotificationsService {
 
     for (const profile of profiles) {
       try {
-        await this.prisma.notification.create({
-          data: {
-            church_id: churchId,
-            profile_id: profile.id,
-            type,
-            title,
-            body,
-            data: data as Prisma.InputJsonValue,
-          },
-        });
-        sent++;
+        const notification = await this.createNotification(
+          churchId,
+          profile.id,
+          type,
+          title,
+          body,
+          data,
+        );
+        if (notification) sent++;
       } catch (err) {
         this.logger.warn(
           `Failed to send notification to profile ${profile.id}: ${(err as Error).message}`,

@@ -12,6 +12,7 @@ export interface CompanyEmailInput {
   reference?: string;
   paidUntil?: Date;
   requiresEmailConfirmation?: boolean;
+  freeTrial?: boolean;
 }
 export interface CompanyEmailContent {
   subject: string;
@@ -35,8 +36,10 @@ export function companyEmail(input: CompanyEmailInput, webUrl: string): CompanyE
   const origin = new URL(webUrl);
   if (!['https:', 'http:'].includes(origin.protocol) || origin.username || origin.password)
     throw new Error('Invalid BelivrHQ website URL');
-  const actionUrl = new URL(input.kind === 'welcome' ? '/subscription' : '/home', origin.origin)
-    .href;
+  const actionUrl = new URL(
+    input.kind === 'welcome' ? (input.freeTrial ? '/login' : '/subscription') : '/home',
+    origin.origin,
+  ).href;
   const billingUrl = new URL('/subscription', origin.origin).href;
   const helpUrl = new URL('/help', origin.origin).href;
   const logoUrl = new URL('/brand/belivrhq-wordmark-email.png', origin.origin).href;
@@ -97,11 +100,15 @@ export function companyEmail(input: CompanyEmailInput, webUrl: string): CompanyE
     ]);
   }
   const next = welcome
-    ? `${input.requiresEmailConfirmation ? 'Complete the email verification requested at registration, then sign in. ' : ''}Choose or review your plan and complete verified-card checkout to activate your workspace. You can then add your people, record attendance and giving, and invite your team.`
+    ? `${input.requiresEmailConfirmation ? 'Complete the email verification requested at registration, then sign in. ' : ''}${input.freeTrial ? 'Your one-month Essentials trial is active. No payment or card is required. Sign in after confirming your email.' : 'Review your selected paid plan and complete checkout to activate your workspace.'} You can then add your people, record attendance and giving, and invite your team.`
     : input.kind === 'upgrade'
       ? 'Your current billing cycle and renewal date stay the same. Review your updated plan and access period in Plan & Billing.'
       : 'Review your renewal status and any automatic-renewal authorization in Plan & Billing. You can cancel future automatic renewal there at any time.';
-  const cta = welcome ? 'Review your plan' : 'Open your workspace';
+  const cta = welcome
+    ? input.freeTrial
+      ? 'Sign in to your workspace'
+      : 'Review your plan'
+    : 'Open your workspace';
   const preheader = welcome
     ? 'A stronger foundation for the people behind your ministry.'
     : `${planNames[input.plan]} · ${input.kind === 'renewal' ? 'Renewal confirmed' : 'Payment confirmed'} · ${input.churchName}`;

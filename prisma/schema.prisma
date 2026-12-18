@@ -483,6 +483,7 @@ model Profile {
   email              String?
   phone              String?
   avatar_url         String?
+  notification_preferences Json @default("{}")
   mfa_enabled        Boolean  @default(false)
   two_factor_enabled Boolean  @default(false) // 2FA enabled; secrets and session assurance managed by backend
   is_admin_hq        Boolean  @default(false) // HQ access override: see data from ALL branches in the church within the user's permission scope; defaulted ON for church_admin

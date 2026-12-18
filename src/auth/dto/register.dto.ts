@@ -61,8 +61,13 @@ export class RegisterDto {
   @MaxLength(500)
   churchAddress?: string;
   @IsOptional()
-  @IsIn([SubscriptionPlan.essentials, SubscriptionPlan.community, SubscriptionPlan.network])
-  plan?: Exclude<SubscriptionPlan, 'enterprise'>;
+  @IsIn([
+    'free_trial',
+    SubscriptionPlan.essentials,
+    SubscriptionPlan.community,
+    SubscriptionPlan.network,
+  ])
+  plan?: Exclude<SubscriptionPlan, 'enterprise'> | 'free_trial';
   @IsOptional()
   @IsEnum(BillingCycle)
   billingCycle?: BillingCycle;
