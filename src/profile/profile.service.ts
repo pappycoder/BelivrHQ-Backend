@@ -83,6 +83,21 @@ export class ProfileService {
     private readonly accountEmails: AccountEmailService,
   ) {}
 
+  /** Role labels for staff filters, without exposing the permission matrix. */
+  async listRoleOptions(churchId: string) {
+    const roles = await this.prisma.role.findMany({
+      where: { OR: [{ church_id: null }, { church_id: churchId }], name: { not: 'member' } },
+      select: { name: true, label: true, church_id: true },
+      orderBy: { name: 'asc' },
+    });
+    const options = new Map<string, { value: string; label: string | null }>();
+    for (const role of roles) {
+      if (!options.has(role.name) || role.church_id === churchId)
+        options.set(role.name, { value: role.name, label: role.label });
+    }
+    return [...options.values()];
+  }
+
   /**
    * Retrieves the full profile for an authenticated user.
    *

@@ -1,3 +1,4 @@
+import { ProfileService } from '../../../src/profile/profile.service';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from '../../../src/auth/auth.service';
 import { createPrismaMock } from '../../helpers/prisma-mock.helper';
@@ -65,6 +66,33 @@ describe('tutorial feedback regressions', () => {
       {} as never,
       { enqueueWelcome: jest.fn().mockResolvedValue('welcome'), dispatch: jest.fn() } as never,
       {} as never,
+    );
+  });
+  it('provides tenant-scoped staff filter labels without role permission details', async () => {
+    prisma.role.findMany.mockResolvedValue([
+      { name: 'church_admin', label: null, church_id: null },
+      { name: 'people_coordinator', label: 'People Coordinator', church_id: churchId },
+    ]);
+    const profiles = new ProfileService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await profiles.listRoleOptions(churchId)).toEqual([
+      { value: 'church_admin', label: null },
+      { value: 'people_coordinator', label: 'People Coordinator' },
+    ]);
+    expect(prisma.role.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ church_id: null }, { church_id: churchId }], name: { not: 'member' } },
+        select: { name: true, label: true, church_id: true },
+      }),
     );
   });
   it('defaults registration to one calendar month of Essentials without payment or a session', async () => {
